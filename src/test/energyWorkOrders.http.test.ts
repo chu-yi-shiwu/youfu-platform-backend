@@ -37,7 +37,14 @@ const state = {
 
 vi.mock('../db/pool.js', () => ({
   default: { query: vi.fn(async () => ({ rows: [], rowCount: 0 })) },
-  withTenantClient: async (_tid: string, fn: (c: any) => unknown) => fn({ query: vi.fn() }),
+  withTenantClient: async (_tid: string, fn: (c: any) => unknown) => fn({
+    query: vi.fn(async (sql: unknown) => {
+      if (String(sql).includes('tenant_registry')) {
+        return { rows: [{ status: 'active' }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    }),
+  }),
   assertSafeTenantId: (t: string) => t,
 }));
 vi.mock('../db/scope.js', () => ({
@@ -94,6 +101,7 @@ function payload(overrides: Record<string, unknown> = {}) {
     project_ref: 'P-p2b2-0001',
     site: '资兴市中医医院',
     title: '采集任务 · HVAC_CHILLER',
+    external_tenant_id: 't-p2b2',
     deadline: '2026-12-01',
     template_code: 'ART-PUMP-NAMEPLATE',
     execution_tenant_id: 't-p2b2',
@@ -148,6 +156,7 @@ describe('POST /api/v1/energy/work-orders', () => {
     expect(state.createCalls).toHaveLength(1);
     const dto = state.createCalls[0];
     expect(dto.businessType).toBe('energy_collection');
+    expect(dto.tenantId).toBe('t-p2b2');
     expect(dto.source).toBe('energy-platform');
     expect(dto.idempotencyKey).toBe('energy-work-order:TASK-p2b2-0001');
     expect(dto.ext.energy_task_ref).toBe('TASK-p2b2-0001');

@@ -12,7 +12,6 @@ import { autoDispatchAfterCreate, toCreateRes } from './workOrder.js';
 import { dispatchEvent } from '../webhook/dispatch.js';
 import { verifyEnergyWebhook } from './energyCollection.js';
 import { AppError } from '../middleware/error.js';
-import { DEFAULT_TENANT_ID } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -32,6 +31,7 @@ const EnergyWorkOrderBody = z.object({
   project_ref: z.string().min(1).max(64),
   site: z.string().min(1).max(120),
   title: z.string().min(1).max(120),
+  external_tenant_id: z.string().min(1).max(64),
   deadline: z.string().max(40).nullable().optional(),
   template_code: z.string().max(40).nullable().optional(),
   execution_tenant_id: z.string().max(64).nullable().optional(),
@@ -43,7 +43,16 @@ router.post('/energy/work-orders', async (req: any, res: any, next: any) => {
   try {
     verifyEnergyWebhook(req);
     const b = EnergyWorkOrderBody.parse(req.body);
-    const tenantId = process.env.ENERGY_DISPATCH_TENANT ?? DEFAULT_TENANT_ID;
+    const tenantId = b.external_tenant_id;
+    const registry = await withTenantClient(tenantId, async (client: any) => {
+      return client.query(
+        'select status from tenant_registry where tenant_id = $1',
+        [tenantId],
+      );
+    }, { system: true });
+    if (!registry.rows[0] || registry.rows[0].status !== 'active') {
+      throw new AppError('TENANT_NOT_FOUND', `youfu tenant not active: ${tenantId}`, 422);
+    }
     const id = 'WO-' + crypto.randomUUID().replace(/-/g, '').slice(0, 24);
     const idempotencyKey = `energy-work-order:${b.task_ref}`;
 
