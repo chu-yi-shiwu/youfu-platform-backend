@@ -36,6 +36,7 @@
     "smoke:workorder-boundary": "node scripts/smoke-workorder-boundary.mjs",
     "seed:energy-collection": "tsx scripts/seed-energy-collection-def.ts",
     "seed:energy-collection:reset": "tsx scripts/seed-energy-collection-def.ts --reset",
+    "dispatch:energy-callbacks": "node scripts/dispatch-energy-callbacks.mjs",
     "preflight:asset-workflow": "node scripts/asset-workflow-preflight.mjs",
     "manifest": "node scripts/release-manifest.mjs",
     "baseline": "node scripts/release-baseline.mjs",
