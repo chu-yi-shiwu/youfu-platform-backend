@@ -73,7 +73,7 @@ function verifyEnergySignature(req: any): void {
 // 之前直接 413 拒收，省计算也防大包耗资源。fail-closed 语义不变。
 const WEBHOOK_MAX_BODY_BYTES = 64 * 1024;
 
-function verifyEnergyWebhook(req: any): void {
+export function verifyEnergyWebhook(req: any): void {
   const raw = req.rawBody as Buffer | undefined;
   const size = raw ? raw.length : 0;
   if (size > WEBHOOK_MAX_BODY_BYTES) {
