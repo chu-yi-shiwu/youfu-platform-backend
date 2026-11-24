@@ -11,7 +11,22 @@ if (!baseUrl || !secret) {
 const maxAttempts = Math.max(Number(process.env.ENERGY_CALLBACK_MAX_ATTEMPTS ?? 5), 1);
 const limit = Math.min(Math.max(Number(process.env.ENERGY_CALLBACK_LIMIT ?? 20), 1), 100);
 const timeoutMs = Math.max(Number(process.env.ENERGY_CALLBACK_TIMEOUT_MS ?? 10000), 1000);
-const pool = new pg.Pool({ max: 2 });
+
+// energy_callback_outbox 启用 RLS（youfu_app 仅见本租户）；投递器必须使用
+// owner/BYPASSRLS 连接，否则会 0 行空跑。显式 fail-closed。
+const callbackDbUrl = process.env.ENERGY_CALLBACK_DATABASE_URL || process.env.DATABASE_URL;
+const pool = callbackDbUrl
+  ? new pg.Pool({ connectionString: callbackDbUrl, max: 2 })
+  : new pg.Pool({ max: 2 });
+
+const role = await pool.query(
+  'select current_user, rolsuper, rolbypassrls from pg_roles where rolname = current_user',
+);
+if (!role.rows[0] || (!role.rows[0].rolsuper && !role.rows[0].rolbypassrls)) {
+  console.error('energy callback 投递连接必须能绕过 RLS（owner 或 BYPASSRLS），当前角色不能');
+  await pool.end();
+  process.exit(2);
+}
 
 function sign(ts, body) {
   return crypto.createHmac('sha256', secret).update(`${ts}.${body}`, 'utf8').digest('hex');
