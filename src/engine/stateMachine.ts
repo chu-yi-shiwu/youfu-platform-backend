@@ -81,10 +81,70 @@ export interface AutoRoute {
   strategy?: string; // 派单策略提示：'least_load' 强制走负载兜底选人；未声明则保持 规则优先→least_load 兜底
 }
 
+/**
+ * 生命周期阶段（跨系统集成契约，固定 6 值）。
+ *
+ * 为什么必须有这一层：workflow_def 允许租户新增/改名状态（如 pending_recheck），
+ * 下游（能源平台/结算/报表）不能按原始 status 分支，否则租户一改流程就断。
+ * phase 是稳定契约；raw status 只用于展示与审计。
+ */
+export type LifecyclePhase =
+  | 'created'
+  | 'assigned'
+  | 'started'
+  | 'submitted'
+  | 'closed'
+  | 'cancelled';
+
+export const LIFECYCLE_PHASES: readonly LifecyclePhase[] = [
+  'created',
+  'assigned',
+  'started',
+  'submitted',
+  'closed',
+  'cancelled',
+];
+
+/**
+ * 内置状态 → phase 默认映射（单一事实源）。
+ *
+ * 只覆盖引擎内置模板；租户自定义状态必须在 workflow_def.config.statePhases 显式声明，
+ * 保存时校验（validateWorkflowDef），否则 422。SQL 侧同名映射见 131 迁移，
+ * 两处必须逐字一致；测试 `workflowDefPhase.test.ts` 与 PGlite 131 测试共同守卫。
+ */
+export const DEFAULT_STATE_PHASES: Record<string, LifecyclePhase> = {
+  draft: 'created',
+  pending_dispatch: 'created',
+  claim_hall: 'created',
+  assigned: 'assigned',
+  arrived: 'started',
+  processing: 'started',
+  paused: 'started',
+  suspended: 'started',
+  pending_review: 'submitted',
+  review_passed: 'submitted',
+  completed: 'closed',
+  closed: 'closed',
+  evaluated: 'closed',
+  cancelled: 'cancelled',
+};
+
+/** 解析某状态的 phase：租户显式声明优先，其次内置默认；未知状态返回 null。 */
+export function phaseForState(def: WorkflowDef, state: string): LifecyclePhase | null {
+  const explicit = def.config?.statePhases?.[state];
+  if (explicit) return explicit;
+  return DEFAULT_STATE_PHASES[state] ?? null;
+}
+
 export interface WorkflowDefConfig {
   doneStates?: string[];                     // 完成态口径（成功结束），用于统计/训练样本
   learningTriggers?: string[];               // 触发增量学习的状态集合（数据→模型共振控制点）；缺省回退 doneStates
   autoRoutes?: Record<string, AutoRoute>;    // 各初态自动派发目标（配置=模型 surface 反写入口）
+  /**
+   * 租户自定义状态 → 生命周期 phase。
+   * 仅对 workflow_def 中出现的**自定义状态**必填；内置状态可省略（走默认映射）。
+   */
+  statePhases?: Record<string, LifecyclePhase>;
   [key: string]: unknown;                    // 允许优化层写入 sla_tighten/target_sla_rate/auto_escalate 等
 }
 

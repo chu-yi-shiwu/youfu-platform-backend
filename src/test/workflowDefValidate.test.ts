@@ -130,6 +130,9 @@ describe('validateWorkflowDef（纵切③ P0-2 校验收口）', () => {
 describe('流程配置的角色/权限引用校验（地基第二步补漏）', () => {
   const withEdge = (over: Record<string, unknown>) => ({
     ...BASE_DEF,
+    // 本组只测角色/权限引用；显式 doneStates 防止"单边 fixture"把 assigned 当成
+    // 终态/完成态（ADR-007 phase 校验会因此拒绝，属于测试夹具问题，不是生产行为）。
+    config: { ...(BASE_DEF.config as Record<string, unknown>), doneStates: ['completed'] },
     transitions: [{ from: 'draft', to: 'assigned', event: 'assign', ...over }],
   });
 

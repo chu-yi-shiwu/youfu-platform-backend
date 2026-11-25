@@ -21,6 +21,20 @@ async function makeDb() {
     CREATE ROLE youfu_app NOLOGIN;
     CREATE FUNCTION app_tenant_id() RETURNS text
       LANGUAGE sql STABLE AS $$ SELECT NULLIF(current_setting('app.tenant_id', true), '') $$;
+    CREATE TABLE workflow_def (
+      tenant_id text NOT NULL,
+      entity_type text NOT NULL,
+      version int NOT NULL DEFAULT 1,
+      def jsonb NOT NULL DEFAULT '{}'::jsonb,
+      UNIQUE (tenant_id, entity_type)
+    );
+    CREATE TABLE workflow_def_history (
+      tenant_id text NOT NULL,
+      entity_type text NOT NULL,
+      version int NOT NULL,
+      def jsonb NOT NULL,
+      UNIQUE (tenant_id, entity_type, version)
+    );
     CREATE TABLE work_orders (
       id            text PRIMARY KEY,
       tenant_id     text NOT NULL,
@@ -28,6 +42,9 @@ async function makeDb() {
       business_type text NOT NULL,
       status        text NOT NULL,
       ext           jsonb NOT NULL DEFAULT '{}'::jsonb,
+      assignee_id   text,
+      def_version   int NOT NULL DEFAULT 0,
+      lifecycle_phase text,
       updated_at    timestamptz NOT NULL DEFAULT now()
     );
   `);
@@ -42,6 +59,7 @@ async function makeDb() {
     );
   `);
   await db.exec(readMigration('130_energy_settlement_callback.sql'));
+  await db.exec(readMigration('131_work_order_lifecycle_phase.sql'));
   return db;
 }
 
@@ -67,13 +85,51 @@ describe('129 energy callback outbox', () => {
     expect(row.payload.work_order_id).toBe('WO-E-1');
     expect(row.payload.work_order_no).toBe('WO_1');
     expect(row.payload.link_id).toBe('WOL-E-1');
+    expect(row.phase).toBe('created');
+    expect(row.payload.phase).toBe('created');
+    expect(row.payload.previous_phase).toBeNull();
+    expect(row.payload.milestone).toBe('created');
+    expect(row.payload.raw_status).toBe('draft');
+    expect(row.payload.workflow_version).toBe(0);
   });
 
   it('状态变化追加事件；同状态不重复', async () => {
     await db.query("update work_orders set status='processing', updated_at=now() where id='WO-E-1'");
     await db.query("update work_orders set status='processing', updated_at=now() where id='WO-E-1'");
-    const r = await db.query<any>('select status from energy_callback_outbox order by created_at');
+    const r = await db.query<any>('select status, phase, milestone, previous_phase from energy_callback_outbox order by created_at');
     expect(r.rows.map((x) => x.status)).toEqual(['draft', 'processing']);
+    expect(r.rows[1].phase).toBe('started');
+    expect(r.rows[1].previous_phase).toBe('created');
+    expect(r.rows[1].milestone).toBe('started');
+  });
+
+  it('自定义状态必须由 statePhases 映射；未映射的能源单 fail-closed', async () => {
+    await db.query(
+      `insert into workflow_def (tenant_id, entity_type, version, def)
+       values ('t-c','work_order',3,
+               '{"initial":"draft","states":["draft","pending_recheck","completed"],
+                 "transitions":[],"config":{"doneStates":["completed"],
+                 "statePhases":{"pending_recheck":"submitted"}}}'::jsonb)`,
+    );
+    await db.query(
+      `insert into work_orders (id, tenant_id, order_no, business_type, status, def_version, ext)
+       values ('WO-C-1','t-c','WO_C1','energy_collection','pending_recheck',3,
+               '{"energy_task_ref":"TASK-C-1"}'::jsonb)`,
+    );
+    const r = await db.query<any>(
+      "select phase, milestone from energy_callback_outbox where work_order_id='WO-C-1'",
+    );
+    expect(r.rows).toHaveLength(1);
+    expect(r.rows[0].phase).toBe('submitted');
+    expect(r.rows[0].milestone).toBe('created');
+
+    await expect(
+      db.query(
+        `insert into work_orders (id, tenant_id, order_no, business_type, status, def_version, ext)
+         values ('WO-C-2','t-c','WO_C2','energy_collection','ghost',3,
+                 '{"energy_task_ref":"TASK-C-2"}'::jsonb)`,
+      ),
+    ).rejects.toThrow(/has no lifecycle phase/);
   });
 
   it('结算 confirmed 为 energy 工单生成 settlement.status 事件', async () => {

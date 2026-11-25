@@ -15,8 +15,26 @@ import express from 'express';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-const OLD_DEF = { initial: 'new', states: ['new', 'processing', 'done'], transitions: [], config: {} };
-const NEW_DEF = { initial: 'new', states: ['new', 'processing', 'checking', 'done'], transitions: [], config: {} };
+// ADR-007：自定义状态必须声明 phase。doneStates 也显式给出，避免空 transitions
+// 让 terminalStates 兜底把 new/processing 误判为完成态。
+const OLD_DEF = {
+  initial: 'new',
+  states: ['new', 'processing', 'done'],
+  transitions: [],
+  config: {
+    doneStates: ['done'],
+    statePhases: { new: 'created', processing: 'started', done: 'closed' },
+  },
+};
+const NEW_DEF = {
+  initial: 'new',
+  states: ['new', 'processing', 'checking', 'done'],
+  transitions: [],
+  config: {
+    doneStates: ['done'],
+    statePhases: { new: 'created', processing: 'started', checking: 'submitted', done: 'closed' },
+  },
+};
 
 const box = vi.hoisted(() => ({
   owner: 'platform' as string,

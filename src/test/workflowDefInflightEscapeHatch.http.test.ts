@@ -180,6 +180,10 @@ function makeClient(): { query: (text: string, params?: unknown[]) => Promise<{ 
 
 const STATES = ['pending', 'assigned', 'processing', 'completed'];
 
+// ADR-007：pending 不是内置默认状态，必须显式声明 phase；doneStates 也显式给出，
+// 避免单边 fixture 把 assigned/processing 误判为完成态。
+const PHASE_CONFIG = { doneStates: ['completed'], statePhases: { pending: 'created' } };
+
 /** live 侧旧 def：middle 边（assigned --start--> processing）是三场景唯一被改动的那条。 */
 function oldLiveDef(middleExtra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -190,7 +194,7 @@ function oldLiveDef(middleExtra: Record<string, unknown> = {}): Record<string, u
       { from: 'assigned', to: 'processing', event: 'start', ...middleExtra },
       { from: 'processing', to: 'completed', event: 'finish' },
     ],
-    config: { name: '旧流程' },
+    config: { name: '旧流程', ...PHASE_CONFIG },
   };
 }
 
@@ -200,14 +204,14 @@ type Scenario = 'edge' | 'role' | 'field';
 function riskyDraft(scenario: Scenario, base: Record<string, unknown>): Record<string, unknown> {
   const ts = (base.transitions as Array<Record<string, unknown>>).map((t) => ({ ...t }));
   if (scenario === 'edge') {
-    return { ...base, transitions: [ts[0], ts[2]], config: { name: '新流程' } };
+    return { ...base, transitions: [ts[0], ts[2]], config: { name: '新流程', ...PHASE_CONFIG } };
   }
   if (scenario === 'role') {
     ts[1] = { ...ts[1], allowedRoles: ['admin'] }; // 旧为 ['admin','worker'] ⇒ 踢掉 worker
-    return { ...base, transitions: ts, config: { name: '新流程' } };
+    return { ...base, transitions: ts, config: { name: '新流程', ...PHASE_CONFIG } };
   }
   ts[1] = { ...ts[1], requiredFields: ['photo'] };
-  return { ...base, transitions: ts, config: { name: '新流程' } };
+  return { ...base, transitions: ts, config: { name: '新流程', ...PHASE_CONFIG } };
 }
 
 function seedLive(def: unknown, version = 1): void {

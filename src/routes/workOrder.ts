@@ -454,7 +454,10 @@ export async function finalizeTransitionSideEffects(
 
 export function toCreateRes(row: any, autoFlow: boolean, assignee: string | null, reason: string) {
   return {
-    ok: true, code: 0, id: row.id, order_no: row.order_no, status: row.status, auto_flow: autoFlow, assignee, reason,
+    ok: true, code: 0, id: row.id, order_no: row.order_no, status: row.status,
+    phase: row.lifecycle_phase ?? null,
+    workflow_version: row.def_version ?? 0,
+    auto_flow: autoFlow, assignee, reason,
     source: row.source ?? 'backend', fault_type: row.fault_type ?? null,
     department_id: row.department_id ?? null,
     department_source: row.department_source ?? null,

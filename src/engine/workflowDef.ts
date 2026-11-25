@@ -1,7 +1,15 @@
 // workflow_def 仓储（T-①）：读/确保/保存每租户每业务流的状态图定义。
 // 状态图存 DB，由可配置状态机引擎消费，实现"流程零代码配置"。
 import type { PoolClient } from 'pg';
-import { DEFAULT_WORK_ORDER_DEF, doneStates, terminalStates, type WorkflowDef, type WorkflowTransition } from './stateMachine.js';
+import {
+  DEFAULT_WORK_ORDER_DEF,
+  LIFECYCLE_PHASES,
+  doneStates,
+  phaseForState,
+  terminalStates,
+  type WorkflowDef,
+  type WorkflowTransition,
+} from './stateMachine.js';
 import { ensureClaimHallState } from './claimHallEdges.js';
 import { ensureTenantStateLabels } from './labelDictTenant.js';
 import { AppError } from '../middleware/error.js';
@@ -48,15 +56,86 @@ export function scopeFor(entityType: string): string {
 }
 
 /**
+ * work_order 生命周期 phase 校验（ADR-007）。
+ *
+ * 目标：让租户可配置流程与跨系统集成契约解耦。任何 work_order 状态都必须能落到
+ * created/assigned/started/submitted/closed/cancelled 六个 phase 之一；否则下游
+ * （能源平台、结算、报表）无法稳定解释该状态。
+ *
+ * 规则：
+ *  - 自定义状态必须在 config.statePhases 显式声明；内置状态走 DEFAULT_STATE_PHASES；
+ *  - initial 必须是 created；
+ *  - doneStates 必须是 closed；
+ *  - cancelled 不允许有出向转移（取消不可复活）；
+ *  - closed 只能转到 closed（completed→closed→evaluated 合法，closed→processing 非法）。
+ *
+ * 注意：允许 phase 回退（assigned→created 退回待派、submitted→started 审核驳回），
+ * 这是业务真实存在的返工路径；只禁止从 closed/cancelled 回到活跃 phase。
+ */
+function validateWorkOrderPhases(def: WorkflowDef): void {
+  const declared = def.config?.statePhases;
+  if (declared && typeof declared === 'object' && !Array.isArray(declared)) {
+    for (const [state, phase] of Object.entries(declared)) {
+      if (!def.states.includes(state)) {
+        throw new AppError('BAD_REQUEST', `statePhases 引用了未声明状态 "${state}"`, 422);
+      }
+      if (!(LIFECYCLE_PHASES as readonly string[]).includes(String(phase))) {
+        throw new AppError('BAD_REQUEST', `statePhases.${state} 的 phase "${String(phase)}" 非法`, 422);
+      }
+    }
+  }
+  const missing = def.states.filter((s) => !phaseForState(def, s));
+  if (missing.length > 0) {
+    throw new AppError(
+      'BAD_REQUEST',
+      `状态未声明生命周期 phase：${missing.join('、')}（自定义状态必须在 config.statePhases 指定 ${LIFECYCLE_PHASES.join('/')}）`,
+      422,
+    );
+  }
+  const initialPhase = phaseForState(def, def.initial);
+  if (initialPhase !== 'created') {
+    throw new AppError(
+      'BAD_REQUEST',
+      `initial "${def.initial}" 的 phase 必须是 created（当前 ${initialPhase}）`,
+      422,
+    );
+  }
+  for (const state of doneStates(def)) {
+    if (phaseForState(def, state) !== 'closed') {
+      throw new AppError('BAD_REQUEST', `doneStates 中的 "${state}" 必须映射为 closed phase`, 422);
+    }
+  }
+  for (const t of def.transitions) {
+    const fromPhase = phaseForState(def, t.from);
+    const toPhase = phaseForState(def, t.to);
+    if (fromPhase === 'cancelled') {
+      throw new AppError('BAD_REQUEST', `cancelled phase 的状态 "${t.from}" 不允许有出向转移`, 422);
+    }
+    if (fromPhase === 'closed' && toPhase !== 'closed') {
+      throw new AppError(
+        'BAD_REQUEST',
+        `closed phase 的状态 "${t.from}" 只能转到 closed phase（目标 "${t.to}" 是 ${toPhase}）`,
+        422,
+      );
+    }
+  }
+}
+
+/**
  * 2026-09-14 纵切③ P0-2：状态图写入口校验收口（纯函数可单测）。
  * 此前 PUT /workflow/def 的校验只做 ①initial∈states ②transitions from/to∈states（optimize.ts 内联），
  * 漏掉第三项：autoRoutes.to 允许指向 doneStates/terminalStates——自动派单直达终态，
  * 绕过处理/验收全链路（派单目标态禁止是终态）。校验三违例均抛 422 BAD_REQUEST：
  *   ① initial ∈ states；
  *   ② 所有 transitions 的 from/to ∈ states；
- *   ③ def.config?.autoRoutes（若存在）：每个 route.to ∈ states 且不在 doneStates/terminalStates 中。
+ *   ③ def.config?.autoRoutes（若存在）：每个 route.to ∈ states 且不在 doneStates/terminalStates 中；
+ *   ④ work_order 的每个状态必须能解析出生命周期 phase（内置默认或 config.statePhases），
+ *      且 initial=created、doneStates=closed、closed 不得回到活跃 phase、cancelled 不得有出边。
+ *
+ * ④ 只对 work_order 生效：inspection/transport/energy_collection 等 entity_type 的
+ *   状态集不同，不能被 work_order 的 phase 口径误伤。
  */
-export function validateWorkflowDef(def: WorkflowDef): void {
+export function validateWorkflowDef(def: WorkflowDef, entityType = 'work_order'): void {
   if (!def.states.includes(def.initial)) {
     throw new AppError('BAD_REQUEST', `initial "${def.initial}" not in states`, 422);
   }
@@ -64,6 +143,9 @@ export function validateWorkflowDef(def: WorkflowDef): void {
   const unknown = transitions.filter((t) => !def.states.includes(t.from) || !def.states.includes(t.to));
   if (unknown.length > 0) {
     throw new AppError('BAD_REQUEST', `transition references unknown state: ${JSON.stringify(unknown[0])}`, 422);
+  }
+  if (entityType === 'work_order') {
+    validateWorkOrderPhases(def);
   }
   // 【地基第二步补漏：角色/权限 ↔ 流程的联动校验】
   // 此前只校验"状态拓扑"，完全不校验 allowedRoles / allowedPerms 里写的名字是否存在：
@@ -490,7 +572,8 @@ export async function saveWorkflowDef(
   // 2026-09-14 纵切③ P0-2：写入口统一校验收口（initial/transition 拓扑/autoRoutes 目标态非终态）。
   // 违例 422，坏 def 不落库、不产生 history 快照。开通注入（tenantProvision.ts 直 INSERT 内置 def）
   // 不经本函数、不动；optimize.ts 内联校验保留（幂等冗余，减少 diff）。
-  validateWorkflowDef(def);
+  // ADR-007：work_order 额外校验生命周期 phase；其他 entity_type 不受影响。
+  validateWorkflowDef(def, entityType);
   const cur = await client.query<{ version: number; def: unknown }>(
     'SELECT version, def FROM workflow_def WHERE tenant_id = $1 AND entity_type = $2',
     [tenantId, entityType],

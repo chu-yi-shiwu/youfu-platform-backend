@@ -219,7 +219,9 @@ const STATES = ['draft', 'assigned', 'processing', 'completed'];
 
 /** 造一份合法 def；transitions 由调用方给。 */
 function defOf(trs: unknown[], config: Record<string, unknown> = {}) {
-  return { initial: 'draft', states: STATES, transitions: trs, config };
+  // 显式 doneStates：本文件的 transitions 常只给一条边，若靠 terminalStates 兜底，
+  // assigned/processing 会被误判为完成态（ADR-007 phase 校验会拒绝）。
+  return { initial: 'draft', states: STATES, transitions: trs, config: { doneStates: ['completed'], ...config } };
 }
 
 /** 预置 live（模拟 096 已清理：assign 边只剩 admin）。 */
