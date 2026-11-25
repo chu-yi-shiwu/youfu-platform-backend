@@ -32,6 +32,16 @@ async function makeDb() {
     );
   `);
   await db.exec(readMigration('129_energy_callback_outbox.sql'));
+  await db.exec(`
+    CREATE TABLE settlement (
+      id text PRIMARY KEY, tenant_id text NOT NULL, status text NOT NULL
+    );
+    CREATE TABLE settlement_item (
+      id text PRIMARY KEY, tenant_id text NOT NULL, settlement_id text NOT NULL,
+      work_order_id text NOT NULL, amount numeric(18,2) NOT NULL
+    );
+  `);
+  await db.exec(readMigration('130_energy_settlement_callback.sql'));
   return db;
 }
 
@@ -64,6 +74,31 @@ describe('129 energy callback outbox', () => {
     await db.query("update work_orders set status='processing', updated_at=now() where id='WO-E-1'");
     const r = await db.query<any>('select status from energy_callback_outbox order by created_at');
     expect(r.rows.map((x) => x.status)).toEqual(['draft', 'processing']);
+  });
+
+  it('结算 confirmed 为 energy 工单生成 settlement.status 事件', async () => {
+    await db.query(
+      `insert into work_orders (id, tenant_id, order_no, business_type, status, ext)
+       values ('WO-S-1','t-e','WO_S1','energy_collection','completed',
+               '{"energy_task_ref":"TASK-S-1","energy_link_id":"WOL-S-1",
+                 "energy_publisher_tenant_id":"t-pub",
+                 "energy_execution_tenant_id":"t-exec",
+                 "energy_reward_quote":{"currency":"CNY"}}'::jsonb)`,
+    );
+    await db.query("insert into settlement (id, tenant_id, status) values ('STL-1','t-e','draft')");
+    await db.query(
+      "insert into settlement_item (id, tenant_id, settlement_id, work_order_id, amount) values ('STL-ITEM-1','t-e','STL-1','WO-S-1',1200)",
+    );
+    await db.query("update settlement set status='confirmed' where id='STL-1'");
+    const r = await db.query<any>(
+      "select * from energy_callback_outbox where work_order_id='WO-S-1' and payload->>'topic'='settlement.status'",
+    );
+    expect(r.rows).toHaveLength(1);
+    expect(r.rows[0].task_ref).toBe('TASK-S-1');
+    expect(Number(r.rows[0].payload.amount)).toBe(1200);
+    expect(r.rows[0].payload.status).toBe('payee_confirmed');
+    expect(r.rows[0].payload.payer_tenant_id).toBe('t-pub');
+    expect(r.rows[0].payload.payee_tenant_id).toBe('t-exec');
   });
 
   it('非 energy_collection 单不入 outbox', async () => {

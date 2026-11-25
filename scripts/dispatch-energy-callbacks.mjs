@@ -75,10 +75,14 @@ try {
   for (const row of rows) {
     const body = JSON.stringify(row.payload);
     const ts = Date.now();
+    const topic = row.payload?.topic;
+    const endpoint = topic === 'settlement.status'
+      ? '/integrations/settlements/events'
+      : '/integrations/work-orders/events';
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetch(`${baseUrl}/integrations/work-orders/events`, {
+      const response = await fetch(`${baseUrl}${endpoint}`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
