@@ -2,6 +2,7 @@
 // 状态图存 DB，由可配置状态机引擎消费，实现"流程零代码配置"。
 import type { PoolClient } from 'pg';
 import {
+  DEFAULT_STATE_PHASES,
   DEFAULT_WORK_ORDER_DEF,
   LIFECYCLE_PHASES,
   doneStates,
@@ -81,6 +82,16 @@ function validateWorkOrderPhases(def: WorkflowDef): void {
       }
       if (!(LIFECYCLE_PHASES as readonly string[]).includes(String(phase))) {
         throw new AppError('BAD_REQUEST', `statePhases.${state} 的 phase "${String(phase)}" 非法`, 422);
+      }
+      // 内置状态是引擎契约的一部分，不允许租户改写（否则可把 assigned 映射成 closed）。
+      // 允许写成同一个值（存量 def 可能冗余声明），但拒绝任何冲突覆盖。
+      const builtin = DEFAULT_STATE_PHASES[state];
+      if (builtin && phase !== builtin) {
+        throw new AppError(
+          'BAD_REQUEST',
+          `内置状态 "${state}" 的 phase 固定为 ${builtin}，不允许覆盖为 ${String(phase)}`,
+          422,
+        );
       }
     }
   }

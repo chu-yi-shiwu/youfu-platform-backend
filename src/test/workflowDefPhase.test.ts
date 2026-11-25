@@ -117,6 +117,20 @@ describe('ADR-007 work_order lifecycle phase', () => {
     expect(() => validateWorkflowDef(transport as any, 'transport_task')).not.toThrow();
   });
 
+  it('内置状态的 phase 不可被 statePhases 覆盖', () => {
+    const overridden = {
+      ...RICH_WORK_ORDER_DEF,
+      config: {
+        ...RICH_WORK_ORDER_DEF.config,
+        statePhases: { ...(RICH_WORK_ORDER_DEF.config?.statePhases ?? {}), assigned: 'closed' },
+      },
+    };
+    // 解析层固定走默认映射，避免直接 INSERT 的坏 def 影响运行期。
+    expect(phaseForState(overridden as any, 'assigned')).toBe('assigned');
+    // 保存层直接拒绝冲突覆盖。
+    expect(() => validateWorkflowDef(overridden as any)).toThrow(/内置状态/);
+  });
+
   it('statePhases 引用未声明状态 / 非法 phase → 422', () => {
     expect(() => validateWorkflowDef(base({ config: { doneStates: ['completed'], statePhases: { ghost: 'started' } } }))).toThrow(
       /未声明状态/,

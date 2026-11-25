@@ -60,6 +60,7 @@ async function makeDb() {
   `);
   await db.exec(readMigration('130_energy_settlement_callback.sql'));
   await db.exec(readMigration('131_work_order_lifecycle_phase.sql'));
+  await db.exec(readMigration('132_work_order_phase_hardening.sql'));
   return db;
 }
 
@@ -121,7 +122,7 @@ describe('129 energy callback outbox', () => {
     );
     expect(r.rows).toHaveLength(1);
     expect(r.rows[0].phase).toBe('submitted');
-    expect(r.rows[0].milestone).toBe('created');
+    expect(r.rows[0].milestone).toBe('submitted');
 
     await expect(
       db.query(
@@ -155,6 +156,62 @@ describe('129 energy callback outbox', () => {
     expect(r.rows[0].payload.status).toBe('payee_confirmed');
     expect(r.rows[0].payload.payer_tenant_id).toBe('t-pub');
     expect(r.rows[0].payload.payee_tenant_id).toBe('t-exec');
+  });
+
+  it('同状态改派也发回调，milestone=reassigned', async () => {
+    await db.query(
+      `insert into work_orders (id, tenant_id, order_no, business_type, status, assignee_id, ext)
+       values ('WO-R-2','t-r','WO_R2','energy_collection','assigned','W-1',
+               '{"energy_task_ref":"TASK-R-2"}'::jsonb)`,
+    );
+    await db.query("update work_orders set assignee_id='W-2', updated_at=now() where id='WO-R-2'");
+    await db.query('update work_orders set assignee_id=null, updated_at=now() where id=\'WO-R-2\'');
+    const r = await db.query<any>(
+      "select phase, milestone, payload from energy_callback_outbox where work_order_id='WO-R-2' order by created_at",
+    );
+    expect(r.rows).toHaveLength(3);
+    expect(r.rows[1].phase).toBe('assigned');
+    expect(r.rows[1].milestone).toBe('reassigned');
+    expect(r.rows[1].payload.assignee_worker_ref).toBe('W-2');
+    expect(r.rows[2].milestone).toBe('updated');
+    expect(r.rows[2].payload.assignee_worker_ref).toBeNull();
+  });
+
+  it('内置状态 phase 不可被 statePhases 覆盖', async () => {
+    await db.query(
+      `insert into workflow_def (tenant_id, entity_type, version, def)
+       values ('t-ov','work_order',1,
+               '{"initial":"draft","states":["draft","assigned"],"transitions":[],
+                 "config":{"doneStates":["assigned"],"statePhases":{"assigned":"closed"}}}'::jsonb)`,
+    );
+    await db.query(
+      `insert into work_orders (id, tenant_id, order_no, business_type, status, def_version, ext)
+       values ('WO-OV-1','t-ov','WO_OV1','energy_collection','assigned',1,
+               '{"energy_task_ref":"TASK-OV-1"}'::jsonb)`,
+    );
+    const r = await db.query<any>("select lifecycle_phase from work_orders where id='WO-OV-1'");
+    expect(r.rows[0].lifecycle_phase).toBe('assigned');
+  });
+
+  it('内置状态默认映射与 TS 单一事实源逐字一致', async () => {
+    const { DEFAULT_STATE_PHASES } = await import('../engine/stateMachine.js');
+    const entries = Object.entries(DEFAULT_STATE_PHASES);
+    for (let i = 0; i < entries.length; i += 1) {
+      const [status] = entries[i];
+      await db.query(
+        `insert into work_orders (id, tenant_id, order_no, business_type, status, ext)
+         values ($1,$2,$3,'energy_collection',$4,$5::jsonb)`,
+        [`WO-MAP-${i}`, 't-map', `WO_MAP_${i}`, status, JSON.stringify({ energy_task_ref: `TASK-MAP-${i}` })],
+      );
+    }
+    const r = await db.query<any>(
+      "select id, status, lifecycle_phase from work_orders where tenant_id='t-map'",
+    );
+    expect(r.rows).toHaveLength(entries.length);
+    const byId = new Map(r.rows.map((row: any) => [row.id, row.lifecycle_phase]));
+    for (let i = 0; i < entries.length; i += 1) {
+      expect(byId.get(`WO-MAP-${i}`)).toBe(entries[i][1]);
+    }
   });
 
   it('非 energy_collection 单不入 outbox', async () => {

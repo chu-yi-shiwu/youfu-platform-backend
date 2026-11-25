@@ -129,11 +129,11 @@ export const DEFAULT_STATE_PHASES: Record<string, LifecyclePhase> = {
   cancelled: 'cancelled',
 };
 
-/** 解析某状态的 phase：租户显式声明优先，其次内置默认；未知状态返回 null。 */
+/** 解析某状态的 phase：内置状态固定走默认映射；只有自定义状态才允许 statePhases 声明。 */
 export function phaseForState(def: WorkflowDef, state: string): LifecyclePhase | null {
-  const explicit = def.config?.statePhases?.[state];
-  if (explicit) return explicit;
-  return DEFAULT_STATE_PHASES[state] ?? null;
+  const builtin = DEFAULT_STATE_PHASES[state];
+  if (builtin) return builtin;
+  return def.config?.statePhases?.[state] ?? null;
 }
 
 export interface WorkflowDefConfig {
