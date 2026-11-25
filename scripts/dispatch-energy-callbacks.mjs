@@ -44,11 +44,11 @@ try {
   try {
     await client.query('BEGIN');
     const picked = await client.query(
-      `select * from energy_callback_outbox
-        where delivery_status in ('pending','retry') and next_attempt_at <= now()
-        order by next_attempt_at, created_at
-        limit $1
-        for update skip locked`,
+      `select o.*
+         from energy_callback_outbox o
+         join energy_callback_due($1) h on h.out_event_id = o.event_id
+         order by h.out_next_attempt_at, h.out_seq
+         for update of o skip locked`,
       [limit],
     );
     rows = picked.rows;
