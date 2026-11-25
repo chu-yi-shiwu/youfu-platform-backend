@@ -7,7 +7,9 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { withTenantClient } from '../db/pool.js';
 import { withTenantScope } from '../db/scope.js';
-import { createWithIdem, findOne } from '../repo/ticket.js';
+import { createWithIdem, findOne, transition } from '../repo/ticket.js';
+import { getWorkflowDefAtVersion, getWorkflowDefVersion } from '../engine/workflowDef.js';
+import { DEFAULT_WORK_ORDER_DEF, phaseForState } from '../engine/stateMachine.js';
 import { autoDispatchAfterCreate, toCreateRes } from './workOrder.js';
 import { dispatchEvent } from '../webhook/dispatch.js';
 import { verifyEnergyWebhook } from './energyCollection.js';
@@ -37,6 +39,10 @@ const EnergyWorkOrderBody = z.object({
   execution_tenant_id: z.string().max(64).nullable().optional(),
   publisher_tenant_id: z.string().max(64).nullable().optional(),
   reward_quote: RewardQuote.nullable().optional(),
+  assignment_source: z.enum(['energy','youfu']).optional(),
+  assignee_worker_ref: z.string().max(64).nullable().optional(),
+  skill_tags: z.array(z.string().max(64)).max(20).optional(),
+  catalog: z.string().max(64).nullable().optional(),
 }).strict();
 
 router.post('/energy/work-orders', async (req: any, res: any, next: any) => {
@@ -44,6 +50,17 @@ router.post('/energy/work-orders', async (req: any, res: any, next: any) => {
     verifyEnergyWebhook(req);
     const b = EnergyWorkOrderBody.parse(req.body);
     const tenantId = b.external_tenant_id;
+    const assignmentSource = b.assignment_source ?? (b.assignee_worker_ref ? 'energy' : 'youfu');
+    if (assignmentSource === 'energy' && !b.assignee_worker_ref) {
+      throw new AppError('BAD_REQUEST', 'assignment_source=energy 必须带 assignee_worker_ref', 422);
+    }
+    if (assignmentSource === 'youfu' && b.assignee_worker_ref) {
+      throw new AppError('BAD_REQUEST', 'assignment_source=youfu 不允许指定 assignee_worker_ref', 422);
+    }
+    const dispatchSkillTags = b.skill_tags && b.skill_tags.length > 0
+      ? b.skill_tags
+      : ['energy_collection'];
+    const dispatchCatalog = b.catalog ?? 'energy_collection';
     const registry = await withTenantClient(tenantId, async (client: any) => {
       return client.query(
         'select status from tenant_registry where tenant_id = $1',
@@ -59,6 +76,44 @@ router.post('/energy/work-orders', async (req: any, res: any, next: any) => {
     // 本路由挂在 authMiddleware 之前，没有 ALS 租户上下文；HMAC 已裁决来源，
     // 内部查询必须显式 system scope，否则 withTenantClient 抛 MISSING_AUTH_CONTEXT。
     const result = await withTenantClient(tenantId, async (client: any) => {
+      let assignEdge: any = null;
+      if (assignmentSource === 'energy') {
+        const w = await client.query(
+          'select id, active, skill_tags from worker where tenant_id = $1 and id = $2',
+          [tenantId, b.assignee_worker_ref],
+        );
+        const worker = w.rows[0];
+        if (!worker || !worker.active) {
+          throw new AppError('BAD_ASSIGNEE', `worker not found or inactive: ${b.assignee_worker_ref}`, 422);
+        }
+        const workerSkills = Array.isArray(worker.skill_tags) ? worker.skill_tags : [];
+        const missing = (b.skill_tags ?? []).filter((s) => !workerSkills.includes(s));
+        if (missing.length > 0) {
+          throw new AppError('BAD_ASSIGNEE', `worker missing skills: ${missing.join(',')}`, 422);
+        }
+        const defVersion = await getWorkflowDefVersion(client, tenantId, 'work_order');
+        const def = await getWorkflowDefAtVersion(
+          client, tenantId, 'work_order', defVersion, DEFAULT_WORK_ORDER_DEF, false,
+        );
+        if (phaseForState(def, def.initial) !== 'created') {
+          throw new AppError(
+            'BAD_WORKFLOW',
+            `energy assignment requires initial phase created, got ${phaseForState(def, def.initial)}`,
+            422,
+          );
+        }
+        assignEdge = def.transitions.find(
+          (t) => t.from === def.initial && phaseForState(def, t.to) === 'assigned',
+        ) ?? null;
+        if (!assignEdge) {
+          throw new AppError(
+            'BAD_WORKFLOW',
+            `workflow has no assign edge from initial ${def.initial}`,
+            422,
+          );
+        }
+      }
+
       const { row, created } = await createWithIdem(client, {
         id,
         tenantId,
@@ -80,6 +135,10 @@ router.post('/energy/work-orders', async (req: any, res: any, next: any) => {
           energy_template_code: b.template_code ?? null,
           energy_deadline: b.deadline ?? null,
           energy_reward_quote: b.reward_quote ?? null,
+          energy_assignment_source: assignmentSource,
+          energy_assignee_worker_ref: b.assignee_worker_ref ?? null,
+          energy_skill_tags: b.skill_tags ?? [],
+          energy_catalog: b.catalog ?? null,
         },
         idempotencyKey,
       });
@@ -97,12 +156,34 @@ router.post('/energy/work-orders', async (req: any, res: any, next: any) => {
         };
       }
 
+      if (assignmentSource === 'energy' && assignEdge) {
+        await transition(client, tenantId, row.id, assignEdge.to, {
+          actor: 'energy-webhook',
+          systemAuto: true,
+          autoFlow: false,
+          eventOverride: assignEdge.event,
+          eventLogType: 'assign',
+          fields: { assignee: b.assignee_worker_ref },
+          payloadExtra: { assignment_source: 'energy' },
+        });
+        const final = await withTenantScope(client, 'system', () =>
+          findOne(client, tenantId, row.id),
+        );
+        return {
+          final,
+          created: true,
+          autoFlow: false,
+          assignee: b.assignee_worker_ref ?? null,
+          reason: 'energy assignment',
+        };
+      }
+
       const dispatch = await autoDispatchAfterCreate(client, tenantId, row, {
         business_type: 'energy_collection',
         // 能源采集是独立技能域；没有匹配的采集工人时进入 claim_hall，不误派维修工。
-        skill_tags: ['energy_collection'],
+        skill_tags: dispatchSkillTags,
         priority: 'normal',
-        catalog: 'energy_collection',
+        catalog: dispatchCatalog,
       });
       const final = await withTenantScope(client, 'system', () =>
         findOne(client, tenantId, row.id),

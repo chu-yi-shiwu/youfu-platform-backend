@@ -17,6 +17,7 @@ const state = {
   created: true,
   createCalls: [] as any[],
   dispatchCalls: [] as any[],
+  transitionCalls: [] as any[],
   events: [] as any[],
   row: {
     id: 'WO-p2b2-0001',
@@ -42,6 +43,12 @@ vi.mock('../db/pool.js', () => ({
       if (String(sql).includes('tenant_registry')) {
         return { rows: [{ status: 'active' }], rowCount: 1 };
       }
+      if (String(sql).includes('from worker')) {
+        return {
+          rows: [{ id: 'W-p2b2-1', active: true, skill_tags: ['energy_collection'] }],
+          rowCount: 1,
+        };
+      }
       return { rows: [], rowCount: 0 };
     }),
   }),
@@ -56,6 +63,16 @@ vi.mock('../repo/ticket.js', () => ({
     return { row: { ...state.row, id: dto.id, ext: dto.ext }, created: state.created };
   }),
   findOne: vi.fn(async () => ({ ...state.row })),
+  transition: vi.fn(async (_c: any, _t: string, id: string, to: string, opts: any) => {
+    state.transitionCalls.push({ id, to, opts });
+    state.row = {
+      ...state.row,
+      status: to,
+      assignee_id: opts?.fields?.assignee ?? state.row.assignee_id,
+      auto_flow: false,
+    };
+    return { row: { ...state.row }, transition: null, from: 'draft' };
+  }),
 }));
 vi.mock('../routes/workOrder.js', () => ({
   autoDispatchAfterCreate: vi.fn(async (_c: any, _t: string, row: any, need: any) => {
@@ -125,6 +142,7 @@ beforeEach(() => {
   state.created = true;
   state.createCalls.length = 0;
   state.dispatchCalls.length = 0;
+  state.transitionCalls.length = 0;
   state.events.length = 0;
 });
 
@@ -174,5 +192,53 @@ describe('POST /api/v1/energy/work-orders', () => {
     const b = (await r.json()) as any;
     expect(b.idempotent_replay).toBe(true);
     expect(state.dispatchCalls).toHaveLength(0);
+  });
+
+  it('S05 energy 来源：必须带 worker，直接 assign，不自动派单', async () => {
+    const r = await signedFetch(payload({
+      assignment_source: 'energy',
+      assignee_worker_ref: 'W-p2b2-1',
+      skill_tags: ['energy_collection'],
+      catalog: 'energy_collection',
+    }));
+    expect(r.status).toBe(201);
+    expect(state.dispatchCalls).toHaveLength(0);
+    expect(state.transitionCalls).toHaveLength(1);
+    expect(state.transitionCalls[0].to).toBe('assigned');
+    expect(state.transitionCalls[0].opts.fields.assignee).toBe('W-p2b2-1');
+    expect(state.createCalls[0].ext.energy_assignment_source).toBe('energy');
+    expect(state.createCalls[0].ext.energy_assignee_worker_ref).toBe('W-p2b2-1');
+  });
+
+  it('S06 energy 缺 worker / youfu 带 worker → 422', async () => {
+    const missing = await signedFetch(payload({ assignment_source: 'energy' }));
+    expect(missing.status).toBe(422);
+    const wrongSource = await signedFetch(payload({
+      assignment_source: 'youfu',
+      assignee_worker_ref: 'W-p2b2-1',
+    }));
+    expect(wrongSource.status).toBe(422);
+  });
+
+  it('S07 energy 来源 skill 不匹配 → 422', async () => {
+    const r = await signedFetch(payload({
+      assignment_source: 'energy',
+      assignee_worker_ref: 'W-p2b2-1',
+      skill_tags: ['hvac_special'],
+    }));
+    expect(r.status).toBe(422);
+    expect(state.createCalls).toHaveLength(0);
+  });
+
+  it('S08 youfu 来源仍走自动派单，skill_tags/catalog 透传', async () => {
+    const r = await signedFetch(payload({
+      assignment_source: 'youfu',
+      skill_tags: ['energy_collection'],
+      catalog: 'energy_meter',
+    }));
+    expect(r.status).toBe(201);
+    expect(state.dispatchCalls).toHaveLength(1);
+    expect(state.dispatchCalls[0].need.skill_tags).toEqual(['energy_collection']);
+    expect(state.dispatchCalls[0].need.catalog).toBe('energy_meter');
   });
 });

@@ -457,6 +457,8 @@ export function toCreateRes(row: any, autoFlow: boolean, assignee: string | null
     ok: true, code: 0, id: row.id, order_no: row.order_no, status: row.status,
     phase: row.lifecycle_phase ?? null,
     workflow_version: row.def_version ?? 0,
+    assignment_source: row.ext?.energy_assignment_source ?? null,
+    assignee_worker_ref: row.ext?.energy_assignee_worker_ref ?? null,
     auto_flow: autoFlow, assignee, reason,
     source: row.source ?? 'backend', fault_type: row.fault_type ?? null,
     department_id: row.department_id ?? null,
