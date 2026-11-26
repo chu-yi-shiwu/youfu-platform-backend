@@ -62,9 +62,21 @@ const AssignBody = z.object({
   work_order_id: z.string().min(1).max(64).nullable().optional(),
   external_tenant_id: z.string().min(1).max(64),
   assignee_worker_ref: z.string().min(1).max(64),
+  assignment_seq: z.number().int().nonnegative().optional(),
   reason: z.string().max(500).nullable().optional(),
   occurred_at: z.string().max(40).nullable().optional(),
 }).strict();
+
+function assertTaskRefMatches(row: any, taskRef: string): void {
+  const ref = row?.ext?.energy_task_ref;
+  if (ref && ref !== taskRef) {
+    throw new AppError(
+      'TASK_REF_MISMATCH',
+      `work order ${row.id} belongs to ${ref}, not ${taskRef}`,
+      409,
+    );
+  }
+}
 
 router.post('/energy/work-orders', async (req: any, res: any, next: any) => {
   try {
@@ -168,6 +180,13 @@ router.post('/energy/work-orders', async (req: any, res: any, next: any) => {
         const existing = await withTenantScope(client, 'system', () =>
           findOne(client, tenantId, row.id),
         );
+        if (assignmentSource === 'energy' && existing?.assignee_id !== b.assignee_worker_ref) {
+          throw new AppError(
+            'IDEMPOTENT_ASSIGNEE_MISMATCH',
+            `idempotent replay assignee mismatch: existing=${existing?.assignee_id ?? 'null'} requested=${b.assignee_worker_ref}`,
+            409,
+          );
+        }
         return {
           final: existing,
           created: false,
@@ -272,6 +291,7 @@ router.post('/energy/work-orders/cancel', async (req: any, res: any, next: any) 
       );
       const row = found.rows[0];
       if (!row) throw new AppError('NOT_FOUND', 'energy work order not found', 404);
+      assertTaskRefMatches(row, b.task_ref);
       if (row.status === 'cancelled') {
         return { row, idempotent: true };
       }
@@ -345,8 +365,14 @@ router.post('/energy/work-orders/assign', async (req: any, res: any, next: any) 
       );
       const row = found.rows[0];
       if (!row) throw new AppError('NOT_FOUND', 'energy work order not found', 404);
+      assertTaskRefMatches(row, b.task_ref);
       if (['cancelled', 'completed', 'closed', 'evaluated'].includes(row.status)) {
         throw new AppError('WORK_ORDER_TERMINAL', `work order status ${row.status} cannot be reassigned`, 409);
+      }
+      const incomingSeq = b.assignment_seq ?? null;
+      const currentSeq = Number(row.ext?.energy_assignment_seq ?? 0);
+      if (incomingSeq != null && incomingSeq <= currentSeq) {
+        return { row, edge: null, stale: true };
       }
       const worker = await client.query(
         'select id, active from worker where tenant_id = $1 and id = $2',
@@ -382,15 +408,24 @@ router.post('/energy/work-orders/assign', async (req: any, res: any, next: any) 
         fields: { assignee: b.assignee_worker_ref },
         payloadExtra: { source: 'energy-platform', link_id: b.link_id ?? null },
       });
-      return { row: updated.row, edge };
+      if (incomingSeq != null) {
+        await client.query(
+          `update work_orders
+              set ext = ext || jsonb_build_object('energy_assignment_seq', $3::bigint)
+            where id = $1 and tenant_id = $2`,
+          [row.id, tenantId, incomingSeq],
+        );
+      }
+      return { row: updated.row, edge, stale: false };
     }, { system: true });
 
     res.json({
       ok: true,
       id: result.row.id,
       status: result.row.status,
-      assignee: b.assignee_worker_ref,
-      event: result.edge.event,
+      assignee: result.row.assignee_id ?? b.assignee_worker_ref,
+      event: result.edge?.event ?? null,
+      stale: Boolean(result.stale),
     });
   } catch (e) {
     next(e);

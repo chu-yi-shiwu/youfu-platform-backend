@@ -43,7 +43,7 @@ const state = {
     status: 'processing',
     def_version: 1,
     assignee_id: 'W-p2b2-1',
-    ext: { energy_task_ref: 'TASK-p2b2-cancel' },
+    ext: { energy_task_ref: 'TASK-p2b2-cancel', energy_assignment_seq: 0 },
   } as any,
   row: {
     id: 'WO-p2b2-0001',
@@ -194,6 +194,7 @@ function assignPayload(overrides: Record<string, unknown> = {}) {
     work_order_id: 'WO-p2b2-cancel',
     external_tenant_id: 't-p2b2',
     assignee_worker_ref: 'W-p2b2-1',
+    assignment_seq: 1,
     reason: 'reassign',
     ...overrides,
   };
@@ -253,7 +254,7 @@ beforeEach(() => {
     status: 'processing',
     def_version: 1,
     assignee_id: 'W-p2b2-1',
-    ext: { energy_task_ref: 'TASK-p2b2-cancel' },
+    ext: { energy_task_ref: 'TASK-p2b2-cancel', energy_assignment_seq: 0 },
   };
 });
 
@@ -407,5 +408,15 @@ describe('POST /api/v1/energy/work-orders', () => {
     state.workOrder.status = 'assigned';
     const r = await signedFetchAssign(assignPayload({ assignee_worker_ref: 'W-UNKNOWN' }));
     expect(r.status).toBe(422);
+  });
+
+  it('C08 过期 assignment_seq → stale，不覆盖新执行人', async () => {
+    state.workOrder.status = 'assigned';
+    state.workOrder.ext.energy_assignment_seq = 2;
+    const r = await signedFetchAssign(assignPayload({ assignment_seq: 1 }));
+    expect(r.status).toBe(200);
+    const b = (await r.json()) as any;
+    expect(b.stale).toBe(true);
+    expect(state.transitionCalls).toHaveLength(0);
   });
 });
