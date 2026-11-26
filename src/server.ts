@@ -55,6 +55,7 @@ import settlementRouter from './routes/settlement.js';// 注册制批次三 卡4
 import acceptanceRouter from './routes/acceptance.js';// 注册制批次三 卡4：专用验收端点（/open/work_order/:id/acceptance）
 import energyCollectionRouter from './routes/energyCollection.js';// T303a 能耗采集收单（能源平台 webhook + worker token + 只读列表）
 import energyWorkOrdersRouter from './routes/energyWorkOrders.js';// P2-B2: 能源平台进入 work_orders 主链路
+import energySettlementsRouter from './routes/energySettlements.js';// P2-C4: 能源 payer 确认结算
 import platformRouter from './routes/platform.js';// 城市级平台层（E_min）
 import templateMarketRouter from './routes/templateMarket.js';// E2 模板市场（官方模板库/应用/效果）
 import platformWorkflowRouter from './routes/platformWorkflow.js';// 097：平台运维代客配置流程 + 归属开关
@@ -200,6 +201,7 @@ app.use('/api/v1', publicReportRouter);
 // 自治，不走租户 authMiddleware（worker token 无 users 行，挂 auth 后会被 401 挡死）。
 app.use('/api/v1', energyCollectionRouter);
 app.use('/api/v1', energyWorkOrdersRouter);
+app.use('/api/v1', energySettlementsRouter);
 // L3 对话管家（免登录，挂 auth 之前；org 白名单 + 限流 + I4/LLM 双开关 + consent 硬拒）
 app.use('/api/v1', publicAiChatRouter);
 // ③ 微信 JSSDK 签名端点（免登录，挂 auth 之前；供 H5 在微信内录音前注入 wx.config）
