@@ -18,6 +18,7 @@ const DEF = {
   states: ['draft', 'assigned', 'processing', 'cancelled'],
   transitions: [
     { from: 'draft', to: 'assigned', event: 'assign' },
+    { from: 'assigned', to: 'assigned', event: 'forward', requiredFields: ['assignee'] },
     { from: 'assigned', to: 'processing', event: 'start' },
     {
       from: 'processing',
@@ -64,11 +65,15 @@ const state = {
 vi.mock('../db/pool.js', () => ({
   default: { query: vi.fn(async () => ({ rows: [], rowCount: 0 })) },
   withTenantClient: async (_tid: string, fn: (c: any) => unknown) => fn({
-    query: vi.fn(async (sql: unknown) => {
+    query: vi.fn(async (sql: unknown, params?: any[]) => {
       if (String(sql).includes('tenant_registry')) {
         return { rows: [{ status: 'active' }], rowCount: 1 };
       }
       if (String(sql).includes('from worker')) {
+        const workerId = params?.[1];
+        if (workerId && workerId !== 'W-p2b2-1') {
+          return { rows: [], rowCount: 0 };
+        }
         return {
           rows: [{ id: 'W-p2b2-1', active: true, skill_tags: ['energy_collection'] }],
           rowCount: 1,
@@ -100,7 +105,11 @@ vi.mock('../repo/ticket.js', () => ({
   transition: vi.fn(async (_c: any, _t: string, id: string, to: string, opts: any) => {
     state.transitionCalls.push({ id, to, opts });
     if (state.workOrder && state.workOrder.id === id) {
-      state.workOrder = { ...state.workOrder, status: to };
+      state.workOrder = {
+        ...state.workOrder,
+        status: to,
+        assignee_id: opts?.fields?.assignee ?? state.workOrder.assignee_id,
+      };
       return { row: { ...state.workOrder }, transition: null, from: 'processing' };
     }
     state.row = {
@@ -160,6 +169,34 @@ function signedFetchCancel(bodyObj: Record<string, unknown>) {
     },
     body: raw,
   });
+}
+
+function signedFetchAssign(bodyObj: Record<string, unknown>) {
+  const raw = JSON.stringify(bodyObj);
+  const ts = Date.now();
+  const sig = crypto.createHmac('sha256', WH_SECRET).update(`${ts}.${raw}`, 'utf8').digest('hex');
+  return fetch(url + '/api/v1/energy/work-orders/assign', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Energy-Timestamp': String(ts),
+      'X-Energy-Signature': sig,
+    },
+    body: raw,
+  });
+}
+
+function assignPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    outbox_id: 'OBX-ASSIGN-p2b2-1',
+    link_id: 'WOL-p2b2-assign',
+    task_ref: 'TASK-p2b2-cancel',
+    work_order_id: 'WO-p2b2-cancel',
+    external_tenant_id: 't-p2b2',
+    assignee_worker_ref: 'W-p2b2-1',
+    reason: 'reassign',
+    ...overrides,
+  };
 }
 
 function cancelPayload(overrides: Record<string, unknown> = {}) {
@@ -346,5 +383,29 @@ describe('POST /api/v1/energy/work-orders', () => {
     state.workOrder = null as any;
     const r = await signedFetchCancel(cancelPayload());
     expect(r.status).toBe(404);
+  });
+
+  it('C05 assigned 工单改派 → transition forward + assignee', async () => {
+    state.workOrder.status = 'assigned';
+    const r = await signedFetchAssign(assignPayload());
+    expect(r.status).toBe(200);
+    const b = (await r.json()) as any;
+    expect(b.assignee).toBe('W-p2b2-1');
+    expect(state.transitionCalls).toHaveLength(1);
+    expect(state.transitionCalls[0].opts.eventOverride).toBe('forward');
+    expect(state.transitionCalls[0].opts.fields.assignee).toBe('W-p2b2-1');
+    expect(state.workOrder.assignee_id).toBe('W-p2b2-1');
+  });
+
+  it('C06 completed 工单不能改派 → 409', async () => {
+    state.workOrder.status = 'completed';
+    const r = await signedFetchAssign(assignPayload());
+    expect(r.status).toBe(409);
+  });
+
+  it('C07 未知 worker → 422', async () => {
+    state.workOrder.status = 'assigned';
+    const r = await signedFetchAssign(assignPayload({ assignee_worker_ref: 'W-UNKNOWN' }));
+    expect(r.status).toBe(422);
   });
 });

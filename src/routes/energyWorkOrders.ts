@@ -55,6 +55,17 @@ const CancelBody = z.object({
   occurred_at: z.string().max(40).nullable().optional(),
 }).strict();
 
+const AssignBody = z.object({
+  outbox_id: z.string().min(1).max(64).optional(),
+  link_id: z.string().min(1).max(64).nullable().optional(),
+  task_ref: z.string().min(8).max(64),
+  work_order_id: z.string().min(1).max(64).nullable().optional(),
+  external_tenant_id: z.string().min(1).max(64),
+  assignee_worker_ref: z.string().min(1).max(64),
+  reason: z.string().max(500).nullable().optional(),
+  occurred_at: z.string().max(40).nullable().optional(),
+}).strict();
+
 router.post('/energy/work-orders', async (req: any, res: any, next: any) => {
   try {
     verifyEnergyWebhook(req);
@@ -302,6 +313,84 @@ router.post('/energy/work-orders/cancel', async (req: any, res: any, next: any) 
       id: result.row.id,
       status: result.row.status,
       idempotent: result.idempotent,
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post('/energy/work-orders/assign', async (req: any, res: any, next: any) => {
+  try {
+    verifyEnergyWebhook(req);
+    const b = AssignBody.parse(req.body);
+    const tenantId = b.external_tenant_id;
+
+    const result = await withTenantClient(tenantId, async (client: any) => {
+      const registry = await client.query(
+        'select status from tenant_registry where tenant_id = $1',
+        [tenantId],
+      );
+      if (!registry.rows[0] || registry.rows[0].status !== 'active') {
+        throw new AppError('TENANT_NOT_FOUND', `youfu tenant not active: ${tenantId}`, 422);
+      }
+      const found = await client.query(
+        `select * from work_orders
+          where tenant_id = $1
+            and business_type = 'energy_collection'
+            and (id = $2 or ext->>'energy_task_ref' = $3)
+          order by created_at desc
+          limit 1
+          for update`,
+        [tenantId, b.work_order_id ?? null, b.task_ref],
+      );
+      const row = found.rows[0];
+      if (!row) throw new AppError('NOT_FOUND', 'energy work order not found', 404);
+      if (['cancelled', 'completed', 'closed', 'evaluated'].includes(row.status)) {
+        throw new AppError('WORK_ORDER_TERMINAL', `work order status ${row.status} cannot be reassigned`, 409);
+      }
+      const worker = await client.query(
+        'select id, active from worker where tenant_id = $1 and id = $2',
+        [tenantId, b.assignee_worker_ref],
+      );
+      if (!worker.rows[0] || !worker.rows[0].active) {
+        throw new AppError('BAD_ASSIGNEE', `worker not found or inactive: ${b.assignee_worker_ref}`, 422);
+      }
+
+      const def = await getWorkflowDefAtVersion(
+        client, tenantId, 'work_order', Number(row.def_version) || 0,
+        DEFAULT_WORK_ORDER_DEF, false,
+      );
+      const candidates = def.transitions.filter(
+        (t) => t.from === row.status && phaseForState(def, t.to) === 'assigned',
+      );
+      const edge = ['forward', 'assign', 'dispatch', 'claim']
+        .map((event) => candidates.find((t) => t.event === event))
+        .find(Boolean) ?? candidates[0];
+      if (!edge) {
+        throw new AppError(
+          'NO_ASSIGN_EDGE',
+          `workflow has no assign edge from ${row.status}`,
+          422,
+        );
+      }
+      const updated = await transition(client, tenantId, row.id, edge.to, {
+        actor: 'energy-platform',
+        systemAuto: true,
+        autoFlow: false,
+        eventOverride: edge.event,
+        eventLogType: 'assign',
+        fields: { assignee: b.assignee_worker_ref },
+        payloadExtra: { source: 'energy-platform', link_id: b.link_id ?? null },
+      });
+      return { row: updated.row, edge };
+    }, { system: true });
+
+    res.json({
+      ok: true,
+      id: result.row.id,
+      status: result.row.status,
+      assignee: b.assignee_worker_ref,
+      event: result.edge.event,
     });
   } catch (e) {
     next(e);
