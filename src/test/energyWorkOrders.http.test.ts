@@ -13,12 +13,37 @@ vi.hoisted(() => {
   process.env.ENERGY_DISPATCH_TENANT = 't-p2b2';
 });
 
+const DEF = {
+  initial: 'draft',
+  states: ['draft', 'assigned', 'processing', 'cancelled'],
+  transitions: [
+    { from: 'draft', to: 'assigned', event: 'assign' },
+    { from: 'assigned', to: 'processing', event: 'start' },
+    {
+      from: 'processing',
+      to: 'cancelled',
+      event: 'cancel',
+      requiredFields: ['cancel_reason'],
+    },
+  ],
+  config: { doneStates: ['cancelled'] },
+};
+
 const state = {
   created: true,
   createCalls: [] as any[],
   dispatchCalls: [] as any[],
   transitionCalls: [] as any[],
   events: [] as any[],
+  workOrder: {
+    id: 'WO-p2b2-cancel',
+    tenant_id: 't-p2b2',
+    business_type: 'energy_collection',
+    status: 'processing',
+    def_version: 1,
+    assignee_id: 'W-p2b2-1',
+    ext: { energy_task_ref: 'TASK-p2b2-cancel' },
+  } as any,
   row: {
     id: 'WO-p2b2-0001',
     tenant_id: 't-p2b2',
@@ -49,6 +74,15 @@ vi.mock('../db/pool.js', () => ({
           rowCount: 1,
         };
       }
+      if (String(sql).toLowerCase().includes('from workflow_def')) {
+        return { rows: [{ version: 1, def: DEF }], rowCount: 1 };
+      }
+      if (String(sql).includes('from work_orders')) {
+        return {
+          rows: state.workOrder ? [{ ...state.workOrder }] : [],
+          rowCount: state.workOrder ? 1 : 0,
+        };
+      }
       return { rows: [], rowCount: 0 };
     }),
   }),
@@ -65,6 +99,10 @@ vi.mock('../repo/ticket.js', () => ({
   findOne: vi.fn(async () => ({ ...state.row })),
   transition: vi.fn(async (_c: any, _t: string, id: string, to: string, opts: any) => {
     state.transitionCalls.push({ id, to, opts });
+    if (state.workOrder && state.workOrder.id === id) {
+      state.workOrder = { ...state.workOrder, status: to };
+      return { row: { ...state.workOrder }, transition: null, from: 'processing' };
+    }
     state.row = {
       ...state.row,
       status: to,
@@ -109,6 +147,33 @@ function signedFetch(bodyObj: Record<string, unknown>, opts?: { tamper?: boolean
   return fetch(url + '/api/v1/energy/work-orders', { method: 'POST', headers, body: raw });
 }
 
+function signedFetchCancel(bodyObj: Record<string, unknown>) {
+  const raw = JSON.stringify(bodyObj);
+  const ts = Date.now();
+  const sig = crypto.createHmac('sha256', WH_SECRET).update(`${ts}.${raw}`, 'utf8').digest('hex');
+  return fetch(url + '/api/v1/energy/work-orders/cancel', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Energy-Timestamp': String(ts),
+      'X-Energy-Signature': sig,
+    },
+    body: raw,
+  });
+}
+
+function cancelPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    outbox_id: 'OBX-CANCEL-p2b2-1',
+    link_id: 'WOL-p2b2-cancel',
+    task_ref: 'TASK-p2b2-cancel',
+    work_order_id: 'WO-p2b2-cancel',
+    external_tenant_id: 't-p2b2',
+    reason: 'task cancelled by publisher',
+    ...overrides,
+  };
+}
+
 function payload(overrides: Record<string, unknown> = {}) {
   return {
     outbox_id: 'OBX-p2b2-0001',
@@ -144,6 +209,15 @@ beforeEach(() => {
   state.dispatchCalls.length = 0;
   state.transitionCalls.length = 0;
   state.events.length = 0;
+  state.workOrder = {
+    id: 'WO-p2b2-cancel',
+    tenant_id: 't-p2b2',
+    business_type: 'energy_collection',
+    status: 'processing',
+    def_version: 1,
+    assignee_id: 'W-p2b2-1',
+    ext: { energy_task_ref: 'TASK-p2b2-cancel' },
+  };
 });
 
 describe('POST /api/v1/energy/work-orders', () => {
@@ -240,5 +314,37 @@ describe('POST /api/v1/energy/work-orders', () => {
     expect(state.dispatchCalls).toHaveLength(1);
     expect(state.dispatchCalls[0].need.skill_tags).toEqual(['energy_collection']);
     expect(state.dispatchCalls[0].need.catalog).toBe('energy_meter');
+  });
+
+  it('C01 processing 工单取消 → cancelled + transition cancel', async () => {
+    const r = await signedFetchCancel(cancelPayload());
+    expect(r.status).toBe(200);
+    const b = (await r.json()) as any;
+    expect(b.status).toBe('cancelled');
+    expect(state.transitionCalls).toHaveLength(1);
+    expect(state.transitionCalls[0].to).toBe('cancelled');
+    expect(state.transitionCalls[0].opts.eventOverride).toBe('cancel');
+    expect(state.transitionCalls[0].opts.fields.cancel_reason).toBe('task cancelled by publisher');
+  });
+
+  it('C02 已 cancelled → 幂等，不再 transition', async () => {
+    state.workOrder.status = 'cancelled';
+    const r = await signedFetchCancel(cancelPayload());
+    expect(r.status).toBe(200);
+    const b = (await r.json()) as any;
+    expect(b.idempotent).toBe(true);
+    expect(state.transitionCalls).toHaveLength(0);
+  });
+
+  it('C03 completed 工单不能取消 → 409', async () => {
+    state.workOrder.status = 'completed';
+    const r = await signedFetchCancel(cancelPayload());
+    expect(r.status).toBe(409);
+  });
+
+  it('C04 工单不存在 → 404', async () => {
+    state.workOrder = null as any;
+    const r = await signedFetchCancel(cancelPayload());
+    expect(r.status).toBe(404);
   });
 });
