@@ -12,6 +12,7 @@ export interface ModuleItem {
   label: string;
   description: string;
   enabled: boolean;
+  surface: 'pc' | 'mp' | 'both';
 }
 
 export interface DepartmentModuleItem extends ModuleItem {
