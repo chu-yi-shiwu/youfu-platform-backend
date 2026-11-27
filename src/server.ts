@@ -57,6 +57,7 @@ import energyCollectionRouter from './routes/energyCollection.js';// T303a 能�
 import energyWorkOrdersRouter from './routes/energyWorkOrders.js';// P2-B2: 能源平台进入 work_orders 主链路
 import energySettlementsRouter from './routes/energySettlements.js';// P2-C4: 能源 payer 确认结算
 import internalCapabilitiesRouter from './routes/internalCapabilities.js';// P2-C6: 能源聚合优服家能力清单
+import identityAssertionRouter from './routes/identityAssertion.js';// P1: 优服家→能源身份断言
 import platformRouter from './routes/platform.js';// 城市级平台层（E_min）
 import templateMarketRouter from './routes/templateMarket.js';// E2 模板市场（官方模板库/应用/效果）
 import platformWorkflowRouter from './routes/platformWorkflow.js';// 097：平台运维代客配置流程 + 归属开关
@@ -221,6 +222,9 @@ app.use('/api/v1', metaRouter);
 // 已知路径才进入鉴权（fail-closed 401 语义只留给真实存在的受保护路径）。
 app.use('/api', apiGuardMiddleware);
 app.use('/api', authMiddleware);
+
+// P1：优服家 JWT → 能源身份断言（必须已登录）
+app.use('/api/v1', identityAssertionRouter);
 
 // 业务路由（前缀 /api/v1，与前端/契约一致）
 app.use('/api/v1', workOrderRouter);
