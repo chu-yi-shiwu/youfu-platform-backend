@@ -12,7 +12,7 @@ const hashPath = join(ROOT, 'contracts', 'energy-work-order-v1.sha256');
 const { LIFECYCLE_PHASES, DEFAULT_STATE_PHASES } = await import('../engine/stateMachine.js');
 
 const contract = JSON.parse(readFileSync(contractPath, 'utf8'));
-const PINNED_HASH = 'd763f1d054ac6aaccedf2732e2596debf1555385408c9dcbca13f1564f63f9a5';
+const PINNED_HASH = 'c454e41eeb7750a2cfda258c4471dfaeda537fca834e9a981a473e5a020c7f85';
 
 describe('energy-work-order-v1 contract (youfu side)', () => {
   it('fixture hash is pinned', () => {
@@ -52,5 +52,6 @@ describe('energy-work-order-v1 contract (youfu side)', () => {
       expect(Array.isArray(contract.commands[key].required)).toBe(true);
       expect(contract.commands[key].required.length).toBeGreaterThan(0);
     }
+    expect(contract.commands.assign.required).toContain('assignment_seq');
   });
 });

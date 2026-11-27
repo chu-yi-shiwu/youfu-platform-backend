@@ -1,6 +1,7 @@
 // 内部能力清单（P2-C6）：能源 identity 在登录/切租户时聚合优服家 modules/roles/perms。
 // 服务间鉴权：x-internal-secret（fail-closed）；只读，不替代各后端授权。
 import { Router } from 'express';
+import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { withTenantClient } from '../db/pool.js';
 import { tenantModules, userModuleKeys } from '../modules/service.js';
@@ -17,7 +18,10 @@ const Query = z.object({
 router.get('/internal/capabilities', async (req: any, res: any, next: any) => {
   try {
     const secret = process.env.YOUFU_CAPABILITY_SECRET;
-    if (!secret || req.header('x-internal-secret') !== secret) {
+    const provided = String(req.header('x-internal-secret') || '');
+    const a = Buffer.from(provided, 'utf8');
+    const b = Buffer.from(secret || '', 'utf8');
+    if (!secret || a.length !== b.length || !timingSafeEqual(a, b)) {
       return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', message: 'invalid internal secret' });
     }
     const q = Query.parse(req.query);

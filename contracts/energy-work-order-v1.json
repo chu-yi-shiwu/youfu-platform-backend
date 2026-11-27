@@ -23,7 +23,7 @@
   "commands": {
     "assign": {
       "path": "/api/v1/energy/work-orders/assign",
-      "required": ["task_ref", "external_tenant_id", "assignee_worker_ref"]
+      "required": ["task_ref", "external_tenant_id", "assignee_worker_ref", "assignment_seq"]
     },
     "cancel": {
       "path": "/api/v1/energy/work-orders/cancel",
