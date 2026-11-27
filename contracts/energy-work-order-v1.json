@@ -1,0 +1,37 @@
+{
+  "contract": "energy-work-order",
+  "version": 1,
+  "phases": ["created", "assigned", "started", "submitted", "closed", "cancelled"],
+  "milestones": ["created", "assigned", "started", "submitted", "accepted", "rejected", "cancelled", "reassigned", "closed", "updated"],
+  "phaseToLinkStatus": {
+    "created": "created",
+    "assigned": "dispatched",
+    "started": "in_progress",
+    "submitted": "submitted",
+    "closed": "completed",
+    "cancelled": "cancelled"
+  },
+  "assignmentSources": ["energy", "youfu", "uone", "direct"],
+  "claimSources": ["claim", "dispatch", "direct", "youfu"],
+  "workOrderCreate": {
+    "required": ["outbox_id", "link_id", "correlation_id", "task_ref", "project_ref", "site", "title", "external_tenant_id"],
+    "optional": ["deadline", "template_code", "execution_tenant_id", "publisher_tenant_id", "reward_quote", "assignment_source", "assignee_worker_ref", "skill_tags", "catalog"]
+  },
+  "workOrderStatusEvent": {
+    "required": ["event_id", "link_id", "phase", "previous_phase", "milestone", "raw_status", "workflow_version", "occurred_at"]
+  },
+  "commands": {
+    "assign": {
+      "path": "/api/v1/energy/work-orders/assign",
+      "required": ["task_ref", "external_tenant_id", "assignee_worker_ref"]
+    },
+    "cancel": {
+      "path": "/api/v1/energy/work-orders/cancel",
+      "required": ["task_ref", "external_tenant_id", "reason"]
+    },
+    "settlementConfirm": {
+      "path": "/api/v1/energy/settlements/payer-confirm",
+      "required": ["settlement_id", "task_ref", "external_tenant_id", "payer_tenant_id", "payee_tenant_id", "execution_tenant_id"]
+    }
+  }
+}
