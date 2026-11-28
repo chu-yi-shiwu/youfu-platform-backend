@@ -224,6 +224,7 @@ function payload(overrides: Record<string, unknown> = {}) {
     external_tenant_id: 't-p2b2',
     deadline: '2026-12-01',
     template_code: 'ART-PUMP-NAMEPLATE',
+    form_url: 'https://energy.example/miniapp/energy-form?task_ref=TASK-p2b2-0001&v3=1',
     execution_tenant_id: 't-p2b2',
     publisher_tenant_id: 't-p2b2',
     reward_quote: { quote_id: 'RQ-p2b2-0001', amount: 1200, currency: 'CNY' },
@@ -292,6 +293,7 @@ describe('POST /api/v1/energy/work-orders', () => {
     expect(dto.ext.energy_task_ref).toBe('TASK-p2b2-0001');
     expect(dto.ext.energy_link_id).toBe('WOL-p2b2-0001');
     expect(dto.ext.energy_reward_quote.quote_id).toBe('RQ-p2b2-0001');
+    expect(dto.ext.energy_form_url).toContain('v3=1');
     expect(state.dispatchCalls).toHaveLength(1);
     expect(state.dispatchCalls[0].need.skill_tags).toEqual(['energy_collection']);
     expect(state.dispatchCalls[0].need.business_type).toBe('energy_collection');
