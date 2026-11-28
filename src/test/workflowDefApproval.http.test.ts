@@ -412,6 +412,55 @@ describe('流程配置「提交→审核」一期（设计 §8 八例）', () =>
     expect(draft.json.code).toBe('NO_DRAFT');
   });
 
+  it('③b statePhases 变更：租户侧审批 409 PLATFORM_REVIEW_REQUIRED，live 不变', async () => {
+    const live = {
+      initial: 'draft',
+      states: ['draft', 'done'],
+      transitions: [],
+      config: { statePhases: { done: 'closed' } },
+    };
+    seedLive('repair_phase', live);
+    const adminA = makeToken('admin', 'admin-a');
+    const adminB = makeToken('admin', 'admin-b');
+    const next = JSON.parse(JSON.stringify(live));
+    next.config.statePhases = { done: 'cancelled' };
+
+    const put = await api('PUT', '/repair_phase/draft', adminA, { def: next });
+    expect(put.status, `存草稿应 200，实际 ${put.status}`).toBe(200);
+    await api('POST', '/repair_phase/submit', adminA);
+
+    const approve = await api('POST', '/repair_phase/approve', adminB);
+    expect(approve.status, `statePhases 变更应 409，实际 ${approve.status}`).toBe(409);
+    expect(approve.json.code).toBe('PLATFORM_REVIEW_REQUIRED');
+
+    const after = await api('GET', '/repair_phase', adminB);
+    expect(after.json.def.config.statePhases.done).toBe('closed');
+    const draft = await api('GET', '/repair_phase/draft', adminB);
+    expect(draft.status).toBe(200);
+    expect(draft.json.change.status).toBe('submitted');
+  });
+
+  it('③c statePhases 语义未变（仅键顺序不同）：租户侧审批仍可生效', async () => {
+    const live = {
+      initial: 'draft',
+      states: ['draft', 'done', 'paused'],
+      transitions: [],
+      config: { statePhases: { paused: 'assigned', done: 'closed' } },
+    };
+    seedLive('repair_phase_ok', live);
+    const adminA = makeToken('admin', 'admin-a');
+    const adminB = makeToken('admin', 'admin-b');
+    const next = JSON.parse(JSON.stringify(live));
+    next.config.name = '仅改名称';
+    next.config.statePhases = { done: 'closed', paused: 'assigned' };
+
+    await api('PUT', '/repair_phase_ok/draft', adminA, { def: next });
+    await api('POST', '/repair_phase_ok/submit', adminA);
+    const approve = await api('POST', '/repair_phase_ok/approve', adminB);
+    expect(approve.status, `statePhases 未变应 200，实际 ${approve.status}`).toBe(200);
+    expect(approve.json.approved).toBe(true);
+  });
+
   it('④ 驳回后：live def 与 version 均不变，草稿保留且带 reject_comment，可改再提', async () => {
     seedLive('repair', { initial: 'draft', states: ['draft'], transitions: [], config: { name: '旧名' } });
     const adminA = makeToken('admin', 'admin-a');

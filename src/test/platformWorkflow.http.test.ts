@@ -24,7 +24,12 @@ const box = vi.hoisted(() => ({
   platformAdminRows: [{ id: 'p1', username: 'ops1', display_name: '运维一号' }] as unknown[],
 }));
 
-const DEF = { initial: 'draft', states: ['draft', 'done'], transitions: [], config: {} };
+const DEF = {
+  initial: 'draft',
+  states: ['draft', 'completed'],
+  transitions: [{ from: 'draft', to: 'completed', event: 'complete' }],
+  config: {},
+};
 
 function makeClient() {
   const query = async (sql: string, params: unknown[] = []) => {

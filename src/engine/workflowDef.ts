@@ -56,6 +56,27 @@ export function scopeFor(entityType: string): string {
   return 'wo_status';
 }
 
+export function canonicalStatePhases(def: WorkflowDef | null | undefined): string {
+  const declared = def?.config?.statePhases;
+  if (!declared || typeof declared !== 'object' || Array.isArray(declared)) return '{}';
+  const normalized: Record<string, string> = {};
+  for (const state of Object.keys(declared).sort()) {
+    normalized[state] = String(declared[state]);
+  }
+  return JSON.stringify(normalized);
+}
+
+/**
+ * 跨系统生命周期映射是否发生变化。
+ * 只比较 config.statePhases 的语义内容；键顺序/对象引用不同不算变更。
+ */
+export function statePhasesEqual(
+  a: WorkflowDef | null | undefined,
+  b: WorkflowDef | null | undefined,
+): boolean {
+  return canonicalStatePhases(a) === canonicalStatePhases(b);
+}
+
 /**
  * work_order 生命周期 phase 校验（ADR-007）。
  *

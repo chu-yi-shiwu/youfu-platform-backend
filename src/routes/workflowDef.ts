@@ -14,7 +14,7 @@ import pool, { withTenantClient } from '../db/pool.js';
 import { AppError } from '../middleware/error.js';
 import { requirePermission, requireAnyPermission } from '../middleware/role.js';
 import { assertWorkflowConfigEditableByTenant, readWorkflowConfigOwner } from '../middleware/workflowConfigGuard.js';
-import { getWorkflowDef, saveWorkflowDef, ensureWorkflowDef, getWorkflowDefVersion, listWorkflowDefHistory, getWorkflowDefHistoryVersion, countInflightByStates, detectConfigFieldLoss } from '../engine/workflowDef.js';
+import { getWorkflowDef, saveWorkflowDef, ensureWorkflowDef, getWorkflowDefVersion, listWorkflowDefHistory, getWorkflowDefHistoryVersion, countInflightByStates, detectConfigFieldLoss, statePhasesEqual } from '../engine/workflowDef.js';
 import { recordPlatformAudit } from '../repo/platformAudit.js';
 import {
   upsertWorkflowDefDraft,
@@ -310,6 +310,18 @@ router.post('/:entityType/approve', async (req, res, next) => {
       if (!change) throw new AppError('NO_DRAFT', `no in-flight change for ${entityType}`, 404);
       if (change.status !== 'submitted') {
         throw new AppError('CHANGE_NOT_SUBMITTED', 'change is not submitted for review', 409);
+      }
+      // ADR-007 红线：statePhases 是跨系统生命周期契约（能源/结算/回调都消费），
+      // 租户侧审批只能改“非映射”配置；映射变更必须由平台管理员走
+      // /api/v1/platform/tenants/:id/workflow-def/:entityType/approve 审批生效。
+      // 注意：这里只比较语义内容（键顺序不算变更），不禁止租户保存/提交草稿。
+      const liveDef = await getWorkflowDef(client, tenantId, entityType);
+      if (!statePhasesEqual(liveDef, change.def)) {
+        throw new AppError(
+          'PLATFORM_REVIEW_REQUIRED',
+          'statePhases 变更必须由平台管理员审批生效',
+          409,
+        );
       }
       // 自审自批禁令按账号（submitted_by vs 当前 username）——权限管"能不能审"，状态机管"能不能审这一单"。
       // F16（初一裁决 2026-09-14）：单 admin 租户豁免——active admin 仅 1 人时审批人池只有自己，
