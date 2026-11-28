@@ -101,12 +101,37 @@ const DispatchBody = z
   })
   .strict();
 
+/**
+ * 旧 H5 长尾收口开关：ENERGY_REQUIRE_V3_FORM=true 时，新派单必须带
+ * v3 表单入口（form_url 含 v3=1 且 task_ref 对齐），否则 422。
+ * 存量旧任务不受影响；用于禁止再产生新的 H5 长尾。
+ */
+function assertV3FormIfRequired(body: { task_ref: string; form_url?: string | null }): void {
+  if (process.env.ENERGY_REQUIRE_V3_FORM !== 'true') return;
+  let parsed: URL;
+  try {
+    parsed = new URL(String(body.form_url || ''));
+  } catch {
+    throw new AppError('V3_FORM_REQUIRED', 'ENERGY_REQUIRE_V3_FORM=true：form_url 必须是合法 v3 表单链接', 422);
+  }
+  if (parsed.protocol !== 'https:'
+      || parsed.searchParams.get('v3') !== '1'
+      || parsed.searchParams.get('task_ref') !== body.task_ref) {
+    throw new AppError(
+      'V3_FORM_REQUIRED',
+      'ENERGY_REQUIRE_V3_FORM=true：form_url 必须带 v3=1 且 task_ref 与派单壳一致',
+      422,
+    );
+  }
+}
+
 // POST /api/v1/energy/webhook/dispatch —— 能源平台收单（公开路径，自带验签）
 // 幂等：data->>'task_ref' 命中即 200 回放，不重复建单。
 router.post('/energy/webhook/dispatch', async (req: any, res: any, next: any) => {
   try {
     verifyEnergyWebhook(req);
     const b = DispatchBody.parse(req.body);
+    assertV3FormIfRequired(b);
     const tenantId = process.env.ENERGY_DISPATCH_TENANT ?? DEFAULT_TENANT_ID;
 
     const result = await withEnergyTenant(tenantId, async (client: any) => {

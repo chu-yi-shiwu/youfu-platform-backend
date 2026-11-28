@@ -30,6 +30,7 @@
     "e2e:pilot:uat-all": "node scripts/pilot-uat-all-modules-e2e.mjs",
     "register:webhook": "node scripts/register-webhook.mjs",
     "test": "vitest run",
+    "audit:energy-legacy": "node scripts/audit-energy-legacy-tasks.mjs",
     "typecheck": "tsc --noEmit",
     "release-gate": "tsx scripts/releaseGate.ts",
     "release-gate:live": "tsx scripts/releaseGate.ts --live-audit",

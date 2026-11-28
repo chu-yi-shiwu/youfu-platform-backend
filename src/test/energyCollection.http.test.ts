@@ -252,6 +252,27 @@ describe('POST /energy/webhook/dispatch —— 收单验签与幂等', () => {
     expect(b.item.data.template_code).toBeNull();
   });
 
+  it('E02e ENERGY_REQUIRE_V3_FORM=true：旧 H5 派单 422，v3 派单放行', async () => {
+    process.env.ENERGY_REQUIRE_V3_FORM = 'true';
+    try {
+      const legacy = await signedFetch('/api/v1/energy/webhook/dispatch', shell('t-v3-gate-old-01'));
+      expect(legacy.status).toBe(422);
+      const lb = (await legacy.json()) as any;
+      expect(lb.code).toBe('V3_FORM_REQUIRED');
+
+      const ref = 't-v3-gate-ok-0001';
+      const ok = await signedFetch('/api/v1/energy/webhook/dispatch', {
+        ...shell(ref),
+        form_url: `https://energy-api.banerz.cn/miniapp/energy-form?task_ref=${ref}&v3=1`,
+      });
+      expect(ok.status).toBe(201);
+      const ob = (await ok.json()) as any;
+      expect(ob.item.data.form_url).toContain('v3=1');
+    } finally {
+      delete process.env.ENERGY_REQUIRE_V3_FORM;
+    }
+  });
+
   it('E02d P2-7（B 方案）：redispatch_of 随壳收单落 data（票据链优服侧可查）；旧版无此字段照收', async () => {
     // 重派壳：新 task_ref + redispatch_of 指向原单
     const r = await signedFetch('/api/v1/energy/webhook/dispatch', {
