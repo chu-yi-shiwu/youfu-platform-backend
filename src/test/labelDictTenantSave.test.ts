@@ -74,7 +74,7 @@ function def(states: string[], initial = states[0]): WorkflowDef {
     'evaluated', 'cancelled',
   ]);
   const custom = states.filter((s) => !builtin.has(s));
-  const statePhases: Record<string, string> = {};
+  const statePhases: Record<string, any> = {};
   custom.forEach((s, i) => {
     statePhases[s] = i === custom.length - 1 ? 'closed' : 'started';
   });
