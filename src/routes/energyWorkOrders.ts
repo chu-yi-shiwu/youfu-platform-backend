@@ -62,7 +62,7 @@ const AssignBody = z.object({
   work_order_id: z.string().min(1).max(64).nullable().optional(),
   external_tenant_id: z.string().min(1).max(64),
   assignee_worker_ref: z.string().min(1).max(64),
-  assignment_seq: z.number().int().nonnegative().optional(),
+  assignment_seq: z.number().int().nonnegative(),
   reason: z.string().max(500).nullable().optional(),
   occurred_at: z.string().max(40).nullable().optional(),
 }).strict();

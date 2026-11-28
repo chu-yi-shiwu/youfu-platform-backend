@@ -419,4 +419,13 @@ describe('POST /api/v1/energy/work-orders', () => {
     expect(b.stale).toBe(true);
     expect(state.transitionCalls).toHaveLength(0);
   });
+
+  it('C09 缺少 assignment_seq → 422，不能绕过 stale 保护', async () => {
+    state.workOrder.status = 'assigned';
+    const body = assignPayload();
+    delete (body as any).assignment_seq;
+    const r = await signedFetchAssign(body);
+    expect(r.status).toBe(422);
+    expect(state.transitionCalls).toHaveLength(0);
+  });
 });
