@@ -45,6 +45,7 @@ export const KNOWN_V1_SEGMENTS: ReadonlySet<string> = new Set([
   //    「白名单不得冗余」反向检查判红（该检查就是防白名单腐烂的）。
   'upload', 'usage', 'webhooks', 'workers', 'workflow',
   'energy', // T303a 能耗采集收单/worker token/只读列表（src/routes/energyCollection.ts）
+  'internal', // P1/P2-C6 服务间通道：identity assertion + capabilities（HMAC/服务密钥）
 ]);
 
 // 纯函数：路径（挂载后相对 /api，如 /v1/stats/x）是否落在已知 API 区域内。

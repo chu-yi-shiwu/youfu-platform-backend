@@ -83,14 +83,21 @@ function makeScriptedClient(handlers: Handler[] = []) {
 const OLD_DEF: WorkflowDef = {
   initial: 'draft',
   states: ['draft', 'assigned', 'processing', 'completed'],
-  transitions: [{ from: 'draft', to: 'assigned', event: 'dispatch' }],
+  transitions: [
+    { from: 'draft', to: 'assigned', event: 'dispatch' },
+    { from: 'assigned', to: 'processing', event: 'start' },
+    { from: 'processing', to: 'completed', event: 'complete' },
+  ],
   config: {},
 };
 
 const NEW_DEF_DROP_PROCESSING: WorkflowDef = {
   initial: 'draft',
   states: ['draft', 'assigned', 'completed'],
-  transitions: [{ from: 'draft', to: 'assigned', event: 'dispatch' }],
+  transitions: [
+    { from: 'draft', to: 'assigned', event: 'dispatch' },
+    { from: 'assigned', to: 'completed', event: 'complete' },
+  ],
   config: {},
 };
 
@@ -159,6 +166,7 @@ describe('D4 删态硬闸（saveWorkflowDef + countInflightByStates）', () => {
       ...OLD_DEF,
       states: [...OLD_DEF.states, 'escalated'],
       transitions: [...OLD_DEF.transitions, { from: 'processing', to: 'escalated', event: 'auto_escalate' }],
+      config: { statePhases: { escalated: 'closed' } },
     };
     const c = makeScriptedClient([seedLiveHandler(OLD_DEF)]);
     await expect(
@@ -431,7 +439,14 @@ async function api(
   return { status: r.status, json };
 }
 
-const goodDef = { initial: 'draft', states: ['draft', 'assigned', 'completed'], transitions: [] as any[] };
+const goodDef = {
+  initial: 'draft',
+  states: ['draft', 'assigned', 'completed'],
+  transitions: [
+    { from: 'draft', to: 'assigned', event: 'dispatch' },
+    { from: 'assigned', to: 'completed', event: 'complete' },
+  ] as any[],
+};
 
 let app: express.Express;
 
@@ -522,7 +537,7 @@ describe('D4/D6 路由层（workflow-defs）', () => {
     expect(r.json.by_state).toEqual({});
     // 新增态不触发 removed
     const r2 = await api('POST', '/api/v1/workflow-defs/lockcase/preflight', admin, {
-      def: { ...OLD_DEF, states: [...OLD_DEF.states, 'escalated'] },
+      def: { ...OLD_DEF, states: [...OLD_DEF.states, 'escalated'], config: { statePhases: { escalated: 'closed' } } },
     });
     expect(r2.json.removed).toEqual([]);
   });

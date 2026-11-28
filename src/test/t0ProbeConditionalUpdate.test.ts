@@ -122,10 +122,21 @@ async function freshWorkflowDb(): Promise<PGlite> {
 }
 
 function def(states: string[]): WorkflowDef {
+  const builtin = new Set([
+    'draft', 'pending_dispatch', 'claim_hall', 'assigned', 'arrived', 'processing',
+    'paused', 'suspended', 'pending_review', 'review_passed', 'completed', 'closed',
+    'evaluated', 'cancelled',
+  ]);
+  const custom = states.filter((s) => !builtin.has(s));
+  const statePhases: Record<string, string> = {};
+  custom.forEach((s, i) => {
+    statePhases[s] = i === custom.length - 1 ? 'closed' : 'started';
+  });
   return {
     initial: states[0],
     states,
     transitions: states.slice(1).map((s, i) => ({ from: states[i], to: s, event: `e${i}` })),
+    config: { statePhases },
   };
 }
 
