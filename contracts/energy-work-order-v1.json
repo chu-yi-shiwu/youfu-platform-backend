@@ -15,7 +15,7 @@
   "claimSources": ["claim", "dispatch", "direct", "youfu"],
   "workOrderCreate": {
     "required": ["outbox_id", "link_id", "correlation_id", "task_ref", "project_ref", "site", "title", "external_tenant_id"],
-    "optional": ["deadline", "template_code", "execution_tenant_id", "publisher_tenant_id", "reward_quote", "assignment_source", "assignee_worker_ref", "skill_tags", "catalog"]
+    "optional": ["deadline", "template_code", "form_url", "execution_tenant_id", "publisher_tenant_id", "reward_quote", "assignment_source", "assignee_worker_ref", "skill_tags", "catalog"]
   },
   "workOrderStatusEvent": {
     "required": ["event_id", "link_id", "phase", "previous_phase", "milestone", "raw_status", "workflow_version", "occurred_at"]
