@@ -8,6 +8,12 @@ vi.hoisted(() => {
   process.env.YOUFU_IDENTITY_SECRET = 'assert-test-secret';
 });
 
+vi.mock('../db/pool.js', () => ({
+  withTenantClient: async (_tenantId: string, fn: (client: any) => any) => fn({
+    query: async () => ({ rows: [{ id: 'W-ASSERT-1' }] }),
+  }),
+}));
+
 import router from '../routes/identityAssertion.js';
 import { errorMiddleware } from '../middleware/error.js';
 
@@ -47,6 +53,7 @@ describe('POST /api/v1/internal/identity/assertion', () => {
     const payload = JSON.parse(raw.toString('utf8'));
     expect(payload.external_tenant_id).toBe('t-1');
     expect(payload.external_user_id).toBe('u-1');
+    expect(payload.worker_ref).toBe('W-ASSERT-1');
     expect(payload.source_system).toBe('youfu');
     expect(payload.exp - payload.iat).toBe(120);
     expect(payload.jti).toBeTruthy();

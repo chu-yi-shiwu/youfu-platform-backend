@@ -3,6 +3,7 @@
 // 能源 /auth/exchange 验签 + 消费 jti 后签发能源 tenant token。
 import { Router } from 'express';
 import crypto from 'node:crypto';
+import { withTenantClient } from '../db/pool.js';
 import { AppError } from '../middleware/error.js';
 
 const router = Router();
@@ -15,7 +16,7 @@ function signAssertion(secret: string, payload: Record<string, unknown>): string
   return `${raw.toString('base64url')}.${sig}`;
 }
 
-router.post('/internal/identity/assertion', (req: any, res: any, next: any) => {
+router.post('/internal/identity/assertion', async (req: any, res: any, next: any) => {
   try {
     const secret = process.env.YOUFU_IDENTITY_SECRET;
     if (!secret) {
@@ -25,11 +26,28 @@ router.post('/internal/identity/assertion', (req: any, res: any, next: any) => {
     if (!auth?.tenantId || !auth?.userId) {
       throw new AppError('UNAUTHORIZED', '缺少登录身份', 401);
     }
+    // account_user.id → worker.id（execution worker_ref）。查不到不阻断断言，
+    // 审批仍可手工补 externalWorkerRef。
+    let workerRef: string | null = null;
+    try {
+      const w = await withTenantClient(auth.tenantId, (client: any) =>
+        client.query(
+          `SELECT id FROM worker
+            WHERE tenant_id = $1 AND account_id = $2 AND active = true
+            LIMIT 1`,
+          [auth.tenantId, auth.userId],
+        ),
+      { system: true });
+      workerRef = (w as any).rows[0]?.id ? String((w as any).rows[0].id) : null;
+    } catch {
+      workerRef = null;
+    }
     const now = Math.floor(Date.now() / 1000);
     const payload = {
       source_system: 'youfu',
       external_tenant_id: auth.tenantId,
       external_user_id: auth.userId,
+      worker_ref: workerRef,
       username: auth.username ?? null,
       role: auth.role ?? null,
       jti: crypto.randomUUID(),
