@@ -343,6 +343,9 @@ if (process.env.SERVE_STATIC === '1') {
 }
 
 const PORT = Number(process.env.PORT ?? 4001);
+const SCHEDULERS_DISABLED = ['1', 'true', 'yes'].includes(
+  String(process.env.DISABLE_SCHEDULERS ?? '').trim().toLowerCase(),
+);
 // 容器环境必须监听 0.0.0.0，否则 CloudRun 无法路由进来
 const server = app.listen(PORT, '0.0.0.0', async () => {
   console.log(`youfu-backend-m1 listening on 0.0.0.0:${PORT}`);
@@ -357,13 +360,18 @@ const server = app.listen(PORT, '0.0.0.0', async () => {
     );
   }
   // G3 真 cron：后端进程内定时扫描到期巡检计划并自动生成实例（单进程部署，无重复触发）。
-  startInspectionScheduler();
-  // 拆雷三件套②（2026-08-31）：SLA 每 60s 扫描超时工单 → 升级 + 通知（与 /sla/scan 同一实现）。
-  startSlaScheduler();
-  // E2 效果回写 cron：每 60s 扫描到期（≥7 天）未回写的模板应用，自动拉取 after 指标并评分。
-  startTemplateEffectsScheduler();
-  // 数据飞轮：每日 03:00 低峰全量重训（model_state 持续更新，AUTO_TUNE 受控不写回）。
-  startModelTrainScheduler();
+  // canary/一次性容器可用 DISABLE_SCHEDULERS=1，避免与主容器重复跑定时任务。
+  if (SCHEDULERS_DISABLED) {
+    console.log('[scheduler] disabled by DISABLE_SCHEDULERS');
+  } else {
+    startInspectionScheduler();
+    // 拆雷三件套②（2026-08-31）：SLA 每 60s 扫描超时工单 → 升级 + 通知（与 /sla/scan 同一实现）。
+    startSlaScheduler();
+    // E2 效果回写 cron：每 60s 扫描到期（≥7 天）未回写的模板应用，自动拉取 after 指标并评分。
+    startTemplateEffectsScheduler();
+    // 数据飞轮：每日 03:00 低峰全量重训（model_state 持续更新，AUTO_TUNE 受控不写回）。
+    startModelTrainScheduler();
+  }
 });
 
 // P0-8（2026-11-04）：优雅停机。
