@@ -112,13 +112,15 @@ npm run build
 
 ### 3.1 资产模块发版附加 UAT
 
-资产盘点/借还/调拨/权限相关发版，在 ECS 额外跑：
+资产盘点/借还/调拨/权限相关发版，在 ECS **以 root 运行**：
 
 ```bash
 cd /opt/youfu/backend
 ENV_FILE=.env PGDATABASE=youfu PILOT_API_BASE=http://127.0.0.1:4001/api/v1 \
   /opt/node16/bin/node scripts/uat-asset-permissions-r1115.mjs
 ```
+
+> 脚本结束会用 `sudo -u postgres` 按 tenant_id 清理 UAT 数据；以非 root 运行会清理失败。
 
 - 只创建 `uat-perm-*` 隔离租户，结束按 tenant_id 清理；
 - 覆盖盘点执行/审批边界、借出/调拨、500 条批扫与流水条数；
