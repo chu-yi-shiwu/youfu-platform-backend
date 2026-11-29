@@ -39,6 +39,14 @@ const fakeClient = {
     }
     if (sql.includes('SELECT id, location, status FROM asset WHERE id=$1 AND tenant_id=$2'))
       return detailFound ? { rows: [{ id: 'a-1', location: detailRow.location, status: detailRow.status }], rowCount: 1 } : { rows: [], rowCount: 0 };
+    if (sql.includes('FROM asset a') && sql.includes('LEFT JOIN asset_loan')) {
+      const row = {
+        ...detailRow,
+        active_loan_id: null, active_borrower: null, active_borrower_phone: null,
+        active_loan_due_at: null, active_loan_overdue: false,
+      };
+      return detailFound ? { rows: [row], rowCount: 1 } : { rows: [], rowCount: 0 };
+    }
     if (sql.includes('SELECT * FROM asset WHERE id=$1 AND tenant_id=$2'))
       return detailFound ? { rows: [detailRow], rowCount: 1 } : { rows: [], rowCount: 0 };
     if (sql.includes('FROM asset_transfer_request'))
@@ -66,7 +74,7 @@ const fakeClient = {
       return { rows: [{ id: 'm-1' }], rowCount: 1 };
     if (sql.includes('FROM work_orders WHERE id = ANY'))
       return { rows: [{ id: 'w1', order_no: 'WO-1', business_type: 'repair', status: 'processing', created_at: 't' }], rowCount: 1 };
-    if (sql.includes('FROM asset WHERE') && sql.includes('ORDER BY created_at DESC'))
+    if ((sql.includes('FROM asset WHERE') || sql.includes('FROM asset a')) && sql.includes('ORDER BY created_at DESC'))
       return { rows: [detailRow], rowCount: 1 };
     if (sql.includes('COUNT(*)::int AS overdue_total'))
       return { rows: [{ overdue_total: 3, earliest_due: '2026-09-05T10:00:00Z', avg_overdue_min: 42, age_lt_1h: 1, age_1_4h: 1, age_4_24h: 1, age_gt_24h: 0 }], rowCount: 1 };
@@ -186,7 +194,7 @@ describe('asset.ts · 资产档案（GET/POST/PUT + 过滤器）', () => {
     expect(j.items[0].name).toBe('会议室空调');
     expect(lastTenant).toBe(TENANT);
     const [sql, params] = fakeClient.query.mock.calls[0];
-    expect(String(sql)).toContain('FROM asset WHERE');
+    expect(String(sql)).toContain('FROM asset a');
     expect((params as unknown[])[0]).toBe(TENANT);
   });
 
@@ -202,9 +210,9 @@ describe('asset.ts · 资产档案（GET/POST/PUT + 过滤器）', () => {
   it('③GET /assets?code=SN99 → 扫码三路 OR（asset_no/qr_code/sno，#565）', async () => {
     await req('GET', '/assets?code=SN99');
     const sql = calls()[0];
-    expect(sql).toContain('asset_no ILIKE');
-    expect(sql).toContain('OR qr_code =');
-    expect(sql).toContain('OR sno =');
+    expect(sql).toContain('a.asset_no ILIKE');
+    expect(sql).toContain('OR a.qr_code =');
+    expect(sql).toContain('OR a.sno =');
   });
 
   it('④POST /assets（operator）→ 201 + 自动资产编号 + 二维码内容 + 默认 in_use', async () => {

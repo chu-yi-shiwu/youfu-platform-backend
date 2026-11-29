@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "legacyAliases": {
+    "033_asset_material_enhance.sql": {
+      "replacedBy": "036_asset_material_granularity.sql",
+      "reason": "033 在早期重命名为 036 并继续演进；旧账本名保留，禁止改名重跑。"
+    },
+    "053b_review_fixes.sql": {
+      "replacedBy": "106_review_fixes_additive.sql",
+      "reason": "053b/053c 是旧宽松命名事故的遗留账本名，现行文件为 106/107。"
+    },
+    "053c_ugc_contribution.sql": {
+      "replacedBy": "107_ugc_contribution.sql",
+      "reason": "053b/053c 是旧宽松命名事故的遗留账本名，现行文件为 106/107。"
+    },
+    "105_drop_service_desk_agent.sql": {
+      "replacedBy": "114_drop_service_desk_agent.sql",
+      "reason": "105 在坐席下线正式启用时重命名为 114；旧账本名保留，禁止改名重跑。"
+    }
+  },
+  "schemaChecks": [
+    {
+      "id": "ledger.table",
+      "description": "_migrations 账本表存在",
+      "sql": "SELECT to_regclass('public._migrations') IS NOT NULL AS ok"
+    },
+    {
+      "id": "energy.outbox.table",
+      "description": "energy_callback_outbox 存在（129）",
+      "sql": "SELECT to_regclass('public.energy_callback_outbox') IS NOT NULL AS ok"
+    },
+    {
+      "id": "energy.outbox.columns",
+      "description": "outbox 的 FIFO/phase 列齐全（131/133）",
+      "sql": "SELECT count(*) = 7 AS ok FROM information_schema.columns WHERE table_schema='public' AND table_name='energy_callback_outbox' AND column_name IN ('seq','phase','previous_phase','milestone','workflow_version','raw_status','delivery_status')"
+    },
+    {
+      "id": "energy.outbox.rls",
+      "description": "outbox 启用 RLS 且有租户隔离策略（129）",
+      "sql": "SELECT (SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass('public.energy_callback_outbox')) AS rls, EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = to_regclass('public.energy_callback_outbox') AND polname='energy_callback_outbox_tenant_isolation') AS policy, ((SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass('public.energy_callback_outbox')) AND EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = to_regclass('public.energy_callback_outbox') AND polname='energy_callback_outbox_tenant_isolation')) AS ok"
+    },
+    {
+      "id": "energy.lifecycle_column",
+      "description": "work_orders.lifecycle_phase 存在（131）",
+      "sql": "SELECT count(*) = 1 AS ok FROM information_schema.columns WHERE table_schema='public' AND table_name='work_orders' AND column_name='lifecycle_phase'"
+    },
+    {
+      "id": "energy.settlement_columns",
+      "description": "settlement 付款方确认列齐全（134）",
+      "sql": "SELECT count(*) = 3 AS ok FROM information_schema.columns WHERE table_schema='public' AND table_name='settlement' AND column_name IN ('payer_confirmed_at','payer_confirmed_by','settled_at')"
+    },
+    {
+      "id": "energy.functions",
+      "description": "phase/outbox/FIFO 函数齐全（128-133）",
+      "sql": "SELECT count(*) = 6 AS ok FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname IN ('youfu_safe_timestamptz','youfu_workflow_phase','energy_callback_due','enqueue_energy_callback','enqueue_energy_settlement_callback','set_work_order_lifecycle_phase')"
+    },
+    {
+      "id": "energy.triggers",
+      "description": "工单 phase/回调、结算回调触发器齐全（129-132）",
+      "sql": "SELECT count(*) = 3 AS ok FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('trg_work_orders_energy_callback','trg_settlement_energy_callback','trg_work_orders_lifecycle_phase')"
+    },
+    {
+      "id": "energy.indexes",
+      "description": "任务统计/outbox 索引齐全（128/129/133）",
+      "sql": "SELECT count(*) = 6 AS ok FROM pg_indexes WHERE schemaname='public' AND indexname IN ('idx_inspection_task_tenant_assignee_status','idx_business_flow_tenant_type_assignee','idx_business_flow_energy_worker_ref','idx_energy_callback_outbox_due','idx_energy_callback_outbox_work_order','idx_energy_callback_outbox_fifo')"
+    },
+    {
+      "id": "energy.constraints",
+      "description": "时间/phase/outbox/结算约束齐全（128/131/132/134）",
+      "sql": "SELECT count(*) = 7 AS ok FROM pg_constraint WHERE conname IN ('business_flow_tasks_energy_submitted_at_chk','work_orders_lifecycle_phase_check','energy_callback_outbox_phase_check','energy_callback_outbox_previous_phase_check','energy_callback_outbox_milestone_check','energy_callback_outbox_workflow_version_check','settlement_settled_pair_check')"
+    },
+    {
+      "id": "asset.tables",
+      "description": "盘点/标签/借还/调拨表齐全（136/137）",
+      "sql": "SELECT count(*) = 6 AS ok FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname IN ('asset_tag','asset_stocktake','asset_stocktake_item','asset_stocktake_scan_log','asset_loan','asset_transfer_request')"
+    },
+    {
+      "id": "asset.tag_columns",
+      "description": "asset_tag 绑定/EPC/主标签列齐全（136）",
+      "sql": "SELECT count(*) = 5 AS ok FROM information_schema.columns WHERE table_schema='public' AND table_name='asset_tag' AND column_name IN ('tag_type','tag_value','epc','is_primary','status')"
+    },
+    {
+      "id": "asset.stocktake_item_columns",
+      "description": "盘点明细预期/实际/责任/差异列齐全（136）",
+      "sql": "SELECT count(*) = 6 AS ok FROM information_schema.columns WHERE table_schema='public' AND table_name='asset_stocktake_item' AND column_name IN ('expected_location','actual_location','expected_responsible','actual_responsible','result','scan_method')"
+    },
+    {
+      "id": "asset.loan_columns",
+      "description": "借出记录核心列齐全（137）",
+      "sql": "SELECT count(*) = 4 AS ok FROM information_schema.columns WHERE table_schema='public' AND table_name='asset_loan' AND column_name IN ('borrower_name','due_at','returned_at','status')"
+    },
+    {
+      "id": "asset.transfer_columns",
+      "description": "调拨申请/接收核心列齐全（137）",
+      "sql": "SELECT count(*) = 4 AS ok FROM information_schema.columns WHERE table_schema='public' AND table_name='asset_transfer_request' AND column_name IN ('from_location','to_location','status','received_at')"
+    },
+    {
+      "id": "asset.indexes",
+      "description": "标签唯一/借出唯一/调拨活动唯一索引齐全（136/137）",
+      "sql": "SELECT count(*) = 5 AS ok FROM pg_indexes WHERE schemaname='public' AND indexname IN ('ux_asset_tag_active_value','ux_asset_tag_active_epc','ux_asset_tag_active_primary','ux_asset_loan_active','ux_asset_transfer_active')"
+    },
+    {
+      "id": "asset.rls",
+      "description": "盘点/标签/借还/调拨表均启用 RLS（136/137）",
+      "sql": "SELECT count(*) = 6 AND bool_and(relrowsecurity) AS ok FROM pg_class WHERE relnamespace='public'::regnamespace AND relname IN ('asset_tag','asset_stocktake','asset_stocktake_item','asset_stocktake_scan_log','asset_loan','asset_transfer_request')"
+    }
+  ]
+}

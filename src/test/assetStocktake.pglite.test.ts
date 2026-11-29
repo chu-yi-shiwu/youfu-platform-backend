@@ -273,6 +273,41 @@ describe('asset stocktake + tag lifecycle', () => {
     expect(batch.json.stats.pending).toBe(1); // A2 未扫
   });
 
+  it('单条修正：PATCH 后差异归零；note 可清空，省略时保留', async () => {
+    const created = await req('POST', '/assets/stocktakes', {
+      name: 'ICU 单条修正',
+      scope: { type: 'department', value: 'ICU' },
+    });
+    const planId = created.json.item.id;
+    await req('POST', `/assets/stocktakes/${planId}/start`);
+    const scanned = await req('POST', `/assets/stocktakes/${planId}/scan`, {
+      code: 'AST-ASSET-A1', location: '4F ICU', note: '初次盘点',
+    });
+    expect(scanned.status).toBe(200);
+    const itemId = scanned.json.item.id;
+    expect(scanned.json.item.result).toBe('location_mismatch');
+
+    const fixed = await req('PATCH', `/assets/stocktakes/${planId}/items/${itemId}`, {
+      actual_location: '3F ICU', actual_status: 'in_use', actual_responsible: '张三', note: '人工修正',
+    });
+    expect(fixed.status).toBe(200);
+    expect(fixed.json.item.result).toBe('normal');
+    expect(fixed.json.item.note).toBe('人工修正');
+
+    const cleared = await req('PATCH', `/assets/stocktakes/${planId}/items/${itemId}`, { note: null });
+    expect(cleared.status).toBe(200);
+    expect(cleared.json.item.note).toBeNull();
+
+    const kept = await req('PATCH', `/assets/stocktakes/${planId}/items/${itemId}`, {
+      actual_location: '3F ICU', note: '保留我',
+    });
+    expect(kept.json.item.note).toBe('保留我');
+    const omitted = await req('PATCH', `/assets/stocktakes/${planId}/items/${itemId}`, {
+      actual_location: '3F ICU',
+    });
+    expect(omitted.json.item.note).toBe('保留我');
+  });
+
   it('UHF 标签绑定→按标签查资产→解绑', async () => {
     const bound = await req('POST', `/assets/${A1}/tags`, {
       tag_type: 'uhf', tag_value: 'EPC-A1', epc: 'EPC-A1', is_primary: true,

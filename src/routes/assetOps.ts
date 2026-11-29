@@ -77,6 +77,15 @@ router.post('/assets/:id/loan', async (req, res, next) => {
       await requirePermission(auth, client, 'asset.manage');
       const asset = await requireAsset(client, tenantId, req.params.id);
       if (asset.status === 'disposed') throw new AppError('CONFLICT', '已处置资产不能借出', 409);
+      // 借出与调拨是互斥的保管状态：有待审批/待接收调拨时先完成或取消，避免重复交接。
+      const activeTransfer = await client.query(
+        `SELECT 1 FROM asset_transfer_request
+          WHERE tenant_id=$1 AND asset_id=$2 AND status IN ('pending','approved') LIMIT 1`,
+        [tenantId, req.params.id],
+      );
+      if (activeTransfer.rowCount) {
+        throw new AppError('CONFLICT', '该资产有待处理的调拨申请，请先完成或取消后再借出', 409);
+      }
       const active = await client.query(
         `SELECT 1 FROM asset_loan WHERE tenant_id=$1 AND asset_id=$2 AND status='borrowed' LIMIT 1`,
         [tenantId, req.params.id],
@@ -255,12 +264,48 @@ router.post('/assets/transfer-requests/:id/receive', async (req, res, next) => {
       );
       if (cur.rowCount === 0) throw new AppError('NOT_FOUND', 'approved transfer request not found', 404);
       const reqRow = cur.rows[0];
-      const a = await client.query(
-        `UPDATE asset SET location=$3, updated_at=now() WHERE id=$1 AND tenant_id=$2
-         RETURNING id, asset_no, name, location, status`,
-        [reqRow.asset_id, tenantId, reqRow.to_location],
+      // 接收前锁资产并核对“申请时的位置”仍然成立：
+      // 期间被其他调拨/报废/人工改位后，不能静默覆盖当前位置。
+      const curAsset = await client.query(
+        `SELECT id, asset_no, name, location, status FROM asset
+          WHERE id=$1 AND tenant_id=$2 FOR UPDATE`,
+        [reqRow.asset_id, tenantId],
       );
-      if (a.rowCount === 0) throw new AppError('NOT_FOUND', 'asset not found', 404);
+      if (curAsset.rowCount === 0) throw new AppError('NOT_FOUND', 'asset not found', 404);
+      const assetRow = curAsset.rows[0];
+      if (assetRow.status === 'disposed') {
+        throw new AppError('CONFLICT', '已处置资产不能接收调拨', 409);
+      }
+      if ((assetRow.location ?? '') !== (reqRow.from_location ?? '')) {
+        throw new AppError(
+          'CONFLICT',
+          `资产当前位置“${assetRow.location ?? '空'}”与申请时“${reqRow.from_location ?? '空'}”不一致，请取消该申请后按当前位置重新发起`,
+          409,
+        );
+      }
+      const activeLoan = await client.query(
+        `SELECT borrower_name FROM asset_loan
+          WHERE tenant_id=$1 AND asset_id=$2 AND status='borrowed' LIMIT 1`,
+        [tenantId, reqRow.asset_id],
+      );
+      if (activeLoan.rowCount) {
+        throw new AppError(
+          'CONFLICT',
+          `资产借出中（${activeLoan.rows[0].borrower_name || '借用人'}），请先归还再接收调拨`,
+          409,
+        );
+      }
+      const a = await client.query(
+        `UPDATE asset SET location=$3, updated_at=now()
+          WHERE id=$1 AND tenant_id=$2
+            AND location IS NOT DISTINCT FROM $4
+            AND status <> 'disposed'
+          RETURNING id, asset_no, name, location, status`,
+        [reqRow.asset_id, tenantId, reqRow.to_location, reqRow.from_location],
+      );
+      if (a.rowCount === 0) {
+        throw new AppError('CONFLICT', '资产位置或状态已变化，请刷新后重试', 409);
+      }
       const r = await client.query(
         `UPDATE asset_transfer_request
             SET status='received', received_by=$3, received_at=now(), updated_at=now()

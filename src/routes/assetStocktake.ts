@@ -447,9 +447,13 @@ router.patch('/assets/stocktakes/:id/items/:itemId', async (req, res, next) => {
       const r = await client.query(
         `UPDATE asset_stocktake_item
             SET actual_location=$3, actual_status=$4, actual_responsible=$5,
-                result=$6, note=COALESCE($7, note), updated_at=now()
+                result=$6,
+                note=CASE WHEN $7 THEN $8 ELSE note END,
+                updated_at=now()
           WHERE id=$1 AND tenant_id=$2 RETURNING *`,
-        [old.id, tenantId, actualLocation, actualStatus, actualResponsible, diff.result, b.note ?? diff.note],
+        // PATCH 语义：note 省略 → 保留原备注；显式 null → 清空；字符串 → 覆盖。
+        [old.id, tenantId, actualLocation, actualStatus, actualResponsible, diff.result,
+          b.note !== undefined, b.note ?? diff.note],
       );
       return r.rows[0];
     });

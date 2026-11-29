@@ -39,6 +39,18 @@ const fakeClient = {
     const sql = String(text);
     const p = (params ?? []) as any[];
 
+    if (sql.includes('FROM asset a') && sql.includes('LEFT JOIN asset_loan')) {
+      const loanFields = {
+        active_loan_id: null, active_borrower: null, active_borrower_phone: null,
+        active_loan_due_at: null, active_loan_overdue: false,
+      };
+      if (sql.includes('WHERE a.id=$1')) {
+        const a = assets[p[0]];
+        return a ? { rows: [{ ...a, ...loanFields }], rowCount: 1 } : { rows: [], rowCount: 0 };
+      }
+      const items = Object.values(assets).filter((a) => a.tenant_id === p[0]).map((a) => ({ ...a, ...loanFields }));
+      return { rows: items, rowCount: items.length };
+    }
     if (sql.includes('SELECT * FROM asset WHERE id=$1 AND tenant_id=$2')) {
       const a = assets[p[0]];
       return a ? { rows: [{ ...a }], rowCount: 1 } : { rows: [], rowCount: 0 };

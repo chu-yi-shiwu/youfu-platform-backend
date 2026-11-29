@@ -16,7 +16,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 # 只拷构建所需文件，最大化层缓存
-COPY tsconfig.json tsconfig.build.json ./
+COPY tsconfig.json tsconfig.build.json migration-contract.json ./
 COPY src ./src
 RUN npm run build
 

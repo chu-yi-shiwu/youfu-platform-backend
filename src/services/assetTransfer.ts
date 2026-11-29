@@ -36,6 +36,17 @@ export async function createAssetTransferRequest(
     throw new AppError('BAD_PARAM', '目标位置与当前位置相同', 400);
   }
 
+  // 借出与调拨是互斥的保管状态：借出中先归还，避免“人还没还、位置已被调走”。
+  const activeLoan = await client.query<{ borrower_name: string; due_at: string | null }>(
+    `SELECT borrower_name, due_at FROM asset_loan
+      WHERE tenant_id=$1 AND asset_id=$2 AND status='borrowed' LIMIT 1`,
+    [tenantId, input.assetId],
+  );
+  if (activeLoan.rowCount) {
+    const who = activeLoan.rows[0].borrower_name || '借用人';
+    throw new AppError('CONFLICT', `资产借出中（${who}），请先归还再申请调拨`, 409);
+  }
+
   const active = await client.query(
     `SELECT 1 FROM asset_transfer_request
       WHERE tenant_id=$1 AND asset_id=$2 AND status IN ('pending','approved') LIMIT 1`,

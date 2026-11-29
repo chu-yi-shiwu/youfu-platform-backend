@@ -59,35 +59,76 @@ router.get('/assets', async (req, res, next) => {
   try {
     const tenantId = res.locals.auth.tenantId;
     const { name, pinyin, location, status, code } = req.query as Record<string, string>;
-    const clauses = ['tenant_id = $1'];
+    const clauses = ['a.tenant_id = $1'];
     const params: unknown[] = [tenantId];
     const add = (sql: string, v: unknown) => {
       params.push(v);
       clauses.push(sql.replace(/\?/g, `$${params.length}`));
     };
-    if (name) add('name ILIKE ?', `%${name}%`);
-    if (pinyin) add('pinyin ILIKE ?', `%${pinyin}%`);
-    if (location) add('location = ?', location);
-    if (status) add('status = ?', status);
+    if (name) add('a.name ILIKE ?', `%${name}%`);
+    if (pinyin) add('a.pinyin ILIKE ?', `%${pinyin}%`);
+    if (location) add('a.location = ?', location);
+    if (status) add('a.status = ?', status);
     const { department, responsible_user } = req.query as Record<string, string>;
-    if (department) add('department = ?', department);
-    if (responsible_user) add('responsible_user ILIKE ?', `%${responsible_user}%`);
+    if (department) add('a.department = ?', department);
+    if (responsible_user) add('a.responsible_user ILIKE ?', `%${responsible_user}%`);
     // #565 P1：扫资产码过滤（资产编号 / 二维码 / 序列号任一匹配），供小程序 worker 扫资产码看档案。
     if (code) {
       const c = String(code).trim();
       if (c) {
         params.push(`%${c}%`, c, c);
         clauses.push(
-          `(asset_no ILIKE $${params.length - 2} OR qr_code = $${params.length - 1} OR sno = $${params.length})`,
+          `(a.asset_no ILIKE $${params.length - 2} OR a.qr_code = $${params.length - 1} OR a.sno = $${params.length})`,
         );
       }
     }
+    // 借出状态必须进入资产主视图：列表/派单/调拨都能看到“借出中/已逾期”，
+    // 不能只看 asset.status（它仍是 in_use/standby）。唯一索引保证最多一条 borrowed。
     const items = await withTenantClient(tenantId, (client) =>
       client
-        .query(`SELECT * FROM asset WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC`, params)
+        .query(
+          `SELECT a.*,
+                  l.id AS active_loan_id,
+                  l.borrower_name AS active_borrower,
+                  l.borrower_phone AS active_borrower_phone,
+                  l.due_at AS active_loan_due_at,
+                  (l.due_at IS NOT NULL AND l.due_at < now()) AS active_loan_overdue
+             FROM asset a
+             LEFT JOIN asset_loan l
+               ON l.tenant_id = a.tenant_id AND l.asset_id = a.id AND l.status = 'borrowed'
+            WHERE ${clauses.join(' AND ')}
+            ORDER BY a.created_at DESC`,
+          params,
+        )
         .then((r) => r.rows),
     );
     return res.json({ ok: true, code: 0, items });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// 盘点范围选项：只返回租户资产里真实存在的部门/位置/财务分类。
+// 前端用下拉选择而不是自由文本，避免“ICU”与“ICU ”拼写差异导致快照 0 条。
+router.get('/assets/scope-options', async (req, res, next) => {
+  try {
+    const tenantId = res.locals.auth.tenantId;
+    const row = await withTenantClient(tenantId, (client) =>
+      client
+        .query(
+          `SELECT
+             COALESCE(array_agg(DISTINCT department ORDER BY department)
+                      FILTER (WHERE department IS NOT NULL AND btrim(department) <> ''), '{}') AS departments,
+             COALESCE(array_agg(DISTINCT location ORDER BY location)
+                      FILTER (WHERE location IS NOT NULL AND btrim(location) <> ''), '{}') AS locations,
+             COALESCE(array_agg(DISTINCT financial_category ORDER BY financial_category)
+                      FILTER (WHERE financial_category IS NOT NULL AND btrim(financial_category) <> ''), '{}') AS categories
+           FROM asset WHERE tenant_id = $1`,
+          [tenantId],
+        )
+        .then((r) => r.rows[0] ?? { departments: [], locations: [], categories: [] }),
+    );
+    return res.json({ ok: true, code: 0, ...row });
   } catch (e) {
     next(e);
   }
@@ -1249,7 +1290,19 @@ router.get('/assets/:id', async (req, res, next) => {
   try {
     const tenantId = res.locals.auth.tenantId;
     const item = await withTenantClient(tenantId, async (client) => {
-      const r = await client.query(`SELECT * FROM asset WHERE id=$1 AND tenant_id=$2`, [req.params.id, tenantId]);
+      const r = await client.query(
+        `SELECT a.*,
+                l.id AS active_loan_id,
+                l.borrower_name AS active_borrower,
+                l.borrower_phone AS active_borrower_phone,
+                l.due_at AS active_loan_due_at,
+                (l.due_at IS NOT NULL AND l.due_at < now()) AS active_loan_overdue
+           FROM asset a
+           LEFT JOIN asset_loan l
+             ON l.tenant_id = a.tenant_id AND l.asset_id = a.id AND l.status = 'borrowed'
+          WHERE a.id=$1 AND a.tenant_id=$2`,
+        [req.params.id, tenantId],
+      );
       if (r.rowCount === 0) throw new AppError('NOT_FOUND', 'asset not found', 404);
       return { ...r.rows[0], depreciation: computeAssetDepreciation(r.rows[0]) };
     });

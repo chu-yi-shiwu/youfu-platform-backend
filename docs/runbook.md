@@ -200,10 +200,16 @@ sudo -u postgres pg_restore -d youfu_restore -Fc /opt/youfu/backup/youfu-<stamp>
 # 1) 本机/CI 构建并验证（§3）
 # 2) 备份当前版本
 mv /opt/youfu/backend/dist /opt/youfu/backend/dist.prev
-# 3) 上传新 dist/、package.json、package-lock.json
+# 3) 上传新 dist/、package.json、package-lock.json，以及同 commit 的 *.sql
+#    只传 dist 会让 /opt/youfu/backend 的迁移文件停在旧版本，迁移器看不到新文件。
+#    先清空旧 *.sql 再同步当前 143 个（已应用迁移由 _migrations 跳过，删文件不会重跑）。
+rm -f /opt/youfu/backend/*.sql && cp /path/to/release/*.sql /opt/youfu/backend/
 # 4) 安装生产依赖（不含 devDependencies）
 cd /opt/youfu/backend && npm ci --omit=dev
 # 5) 迁移（如有新增加法迁移，§4）
+# 5.1) 账本/Schema 漂移门禁（fail-closed；dist/migration-manifest.json 随构建产物）
+#      exit 0=通过；1=仓库迁移未登记或关键 Schema 缺失；2=数据库连接/清单读取失败
+cd /opt/youfu/backend && /opt/node16/bin/node dist/db/migrationDrift.js
 # 6) 重启
 systemctl restart youfu-backend
 # 7) 探针与冒烟

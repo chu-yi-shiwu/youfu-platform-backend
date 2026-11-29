@@ -19,8 +19,9 @@ const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
 describe('P0-2 · package.json 启动链', () => {
   const pkg = JSON.parse(read('package.json'));
 
-  it('提供 build 脚本（tsc -p tsconfig.build.json）', () => {
-    expect(pkg.scripts.build).toBe('tsc -p tsconfig.build.json');
+  it('提供 build 脚本（tsc 构建 + 迁移 manifest）', () => {
+    expect(pkg.scripts.build).toContain('tsc -p tsconfig.build.json');
+    expect(pkg.scripts.build).toContain('generateMigrationManifest.js');
   });
 
   it('start / start:pilot / start:prod 一律运行编译产物 dist/server.js', () => {
@@ -51,6 +52,7 @@ describe('P0-2 · Dockerfile 多阶段构建', () => {
 
   it('builder 执行真实构建，runtime 只带 dist + 生产依赖', () => {
     expect(df).toContain('npm run build');
+    expect(df).toContain('migration-contract.json ./');
     expect(df).toContain('npm ci --omit=dev');
     expect(df).toContain('COPY --from=builder /app/dist ./dist');
   });
@@ -67,6 +69,17 @@ describe('P0-2 · Dockerfile 多阶段构建', () => {
     expect(df).toContain('COPY pending-migrations ./pending-migrations');
     expect(df).toContain('COPY data ./data');
     expect(df).toContain('COPY public ./public');
+  });
+});
+
+describe('P0-2 · CI release artifact 与迁移链对齐', () => {
+  const ci = read('.github/workflows/ci.yml');
+
+  it('artifact 同时包含 dist、SQL 与迁移契约，避免只传 dist 造成漏迁移', () => {
+    expect(ci).toContain('dist');
+    expect(ci).toContain('*.sql');
+    expect(ci).toContain('migration-contract.json');
+    expect(ci).toContain('release-manifest.json');
   });
 });
 

@@ -37,6 +37,8 @@ jobs:
           path: |
             dist
             release-manifest.json
+            *.sql
+            migration-contract.json
           retention-days: 30
 
       - name: C3 发布闸门（全量：SQL 扫描 + 迁移幂等 + vitest）

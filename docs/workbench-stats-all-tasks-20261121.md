@@ -290,6 +290,7 @@ npm run release-gate:live
 - 后端已部署主站 / pilot，readiness 均 `ready`、`db=up`；
 - 后端 r10 release ID：`20261121T114245-bcd54d11f142`；
 - 数据库迁移：`128_task_stats_indexes_and_energy_time.sql` 已应用主站/pilot；
+- **2026-11-29 复核更正**：上一条“128 已应用”与当时主库实际不符——`_migrations` 没有 128–134，`energy_callback_outbox`、`work_orders.lifecycle_phase`、`settlement.payer_confirmed_at` 均不存在。128–134 已于 2026-11-29 16:01 备份后补应用（备份 `pre-128-134-20261129T160132.dump`），并新增 `npm run migration:drift` 发布门禁；详见 `docs/migration-drift-20261129.md`。pilot 库 `youfu_pilot` 当前未运行，`/pilot` 走主后端 `4001`。
 - pilot 小程序 **5.9.33** 已上传开发版本，预览码 `preview_qr_v5933.png`；
 - pilot release manifest digest：`dc793a2a47d3219664a2518087d006b8033f522880d8b4e006f024cea58ae433`；
 - 主站小程序 commit `aaaa8b0`，生产上传需产品确认后执行。
