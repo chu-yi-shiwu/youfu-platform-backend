@@ -19,7 +19,7 @@
 | 资产借还/调拨 | r11.10 + r11.12 + r11.13 + r11.14；借出/归还/取消、逾期标记；调拨申请→审批→接收，接收才改位置；列表/详情显示借出中/已逾期；借出与调拨互斥；创建锁 + 接收三重校验；借出弹窗每次刷新；借出可 opt-in `asset.loan.execute`；真实 PG UAT PASS |
 | 资产批量/RFID | r11.11 + r11.15；批量标签打印、盘点 `scan-batch`（≤500 条 EPC/编号，重复去重）；预加载资产/明细，流水合并 INSERT；真实 PG 500 条约 230–330ms；为 UHF 试点准备软件入口 |
 | 迁移账本 | r11.13–r11.18；128–134 已备份后补应用，140 查询索引、141 扫描流水序列授权、142 指定执行人、143 移动盘点架构、144 账号手机号回填已应用；`migration:drift` 148/148 迁移 + 23/23 Schema probe PASS；部署前 fail-closed |
-| 资产真实 PG UAT | `uat-perm-*` 隔离租户：权限边界、审批回写、借出/调拨、500 条批扫、指定执行人 403/200、移动端点、`client_scan_id` 幂等、个人/科室可见性全 PASS，测后清理；500 条批扫 315ms；见 `docs/asset-uat-r1115-20261129.md` |
+| 资产真实 PG UAT | `uat-perm-*` 隔离租户：权限边界、审批回写、借出/调拨、500 条批扫、指定执行人 403/200、移动端点、`client_scan_id` 幂等、个人/科室可见性、渠道守卫全 PASS，测后清理；500 条批扫 278–315ms；见 `docs/asset-uat-r1115-20261129.md` |
 | 真实租户执行权限 | `zixing-hospital`：worker `17773639019` 授予 `asset.stocktake.execute`；operator 授予 `asset.loan.execute`；原有权限保留，`platform_audit` 留痕；审批仍 admin。见 `docs/asset-pilot-permissions-20261129.md` |
 | worker 账号绑定 | 后勤设备科 15 名 worker（HQ001–HQ015）已批量开通并绑定；worker 16/16 bound、0 坏绑定；一次性密码 CSV 仅存备份，未自动发送。见 `docs/worker-onboarding-20261129.md` |
 | 生产租户迁移 | `zixing-hospital` 已迁移到主库（75 表 / 463 行，媒体 6 文件） |

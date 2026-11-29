@@ -99,8 +99,12 @@ async function setup() {
     `INSERT INTO dept (tenant_id,name,code,is_default,enabled) VALUES ($1,'资产科','ASSET',true,true) RETURNING id`,
     [TENANT],
   );
+  const dept2 = await db.query(
+    `INSERT INTO dept (tenant_id,name,code,is_default,enabled) VALUES ($1,'门诊科','OUTPATIENT',false,true) RETURNING id`,
+    [TENANT],
+  );
   const accounts = {};
-  for (const [u, role] of [['perm_admin', 'admin'], ['perm_admin2', 'admin'], ['perm_operator', 'operator'], ['perm_worker', 'worker'], ['perm_worker2', 'worker']]) {
+  for (const [u, role] of [['perm_admin', 'admin'], ['perm_admin2', 'admin'], ['perm_operator', 'operator'], ['perm_worker', 'worker'], ['perm_worker2', 'worker'], ['perm_worker3', 'worker']]) {
     const acc = await db.query(
       `INSERT INTO account_user (tenant_id,username,password_hash,display_name,role,active)
        VALUES ($1,$2,$3,$4,$5,true) RETURNING id`,
@@ -111,7 +115,7 @@ async function setup() {
       await db.query(
         `INSERT INTO worker (id,tenant_id,name,skill_tags,load,active,account_id,department_id)
          VALUES ($1,$2,'权限UAT师傅','{}'::text[],0,true,$1,$3)`,
-        [acc.rows[0].id, TENANT, dept.rows[0].id],
+        [acc.rows[0].id, TENANT, u === 'perm_worker3' ? dept2.rows[0].id : dept.rows[0].id],
       );
     }
   }
@@ -140,7 +144,10 @@ async function setup() {
     operator: token('perm_operator', 'operator'),
     worker: token('perm_worker', 'worker'),
     worker2: token('perm_worker2', 'worker'),
+    worker3: token('perm_worker3', 'worker'),
     workerId: accounts.perm_worker,
+    deptId: dept.rows[0].id,
+    dept2Id: dept2.rows[0].id,
   };
 }
 
@@ -226,6 +233,24 @@ async function main() {
   const w1Ids = (w1List.body?.items || []).map((x) => x.id);
   const w2Ids = (w2List.body?.items || []).map((x) => x.id);
   check('移动可见性：指定执行人计划只出现在本人列表', expect(w1List, 200) && expect(w2List, 200) && w1Ids.includes(assignedPlanId) && !w2Ids.includes(assignedPlanId), `w1=${w1List.status}/${w1Ids.length} w2=${w2List.status}/${w2Ids.length}`);
+
+  // 1.2) 指定科室：本科室 worker 可扫，其他科室 worker 403/列表不可见
+  const deptPlan = await request('POST', '/assets/stocktakes', {
+    name: `UAT指定科室-${RUN}`, scope: { type: 'all' },
+    assigned_department_id: ctx.deptId,
+  }, ctx.admin);
+  const deptPlanId = deptPlan.body?.item?.id;
+  await request('POST', `/assets/stocktakes/${deptPlanId}/start`, undefined, ctx.admin);
+  const deptScan = await request('POST', `/mobile/stocktakes/${deptPlanId}/scan`, { code: a1?.asset_no }, ctx.worker);
+  const deptOther = await request('POST', `/mobile/stocktakes/${deptPlanId}/scan`, { code: a1?.asset_no }, ctx.worker3);
+  const w3List = await request('GET', '/mobile/stocktakes?limit=100', undefined, ctx.worker3);
+  const w3Ids = (w3List.body?.items || []).map((x) => x.id);
+  check('指定科室：本科室 worker 200，其他科室 worker 403/列表不可见', expect(deptPlan, 201) && expect(deptScan, 200) && expect(deptOther, 403) && !w3Ids.includes(deptPlanId), `${deptPlan.status}/${deptScan.status}/${deptOther.status} w3=${w3List.status}/${w3Ids.length}`);
+
+  // 1.3) 渠道守卫：worker mp token 不能调 PC 管理面；admin pc token 不能调移动面
+  const workerPc = await request('GET', '/assets/stocktakes', undefined, ctx.worker);
+  const adminMobile = await request('GET', '/mobile/stocktakes', undefined, ctx.admin);
+  check('渠道守卫：worker mp→PC 403，admin pc→mobile 403', expect(workerPc, 403) && expect(adminMobile, 403), `${workerPc.status}/${adminMobile.status}`);
 
   // 2) 借出：operator 可借出/归还；worker 无权限；调拨审批仍 admin
   const loan = await request('POST', `/assets/${a1?.id}/loan`, { borrower_name: 'UAT借用人' }, ctx.operator);

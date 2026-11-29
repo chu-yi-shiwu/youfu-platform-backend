@@ -916,7 +916,9 @@ admin2 审批位置写回 200/200
 指定执行人：其他 worker 403，指定 worker/admin 200
 client_scan_id 重试 duplicate=true
 移动可见性：指定执行人只出现在本人列表
-500 条移动批扫 200，流水 500，315ms
+指定科室：本科室 200，其他科室 403/列表不可见
+渠道守卫：worker mp→PC 403，admin pc→mobile 403
+500 条移动批扫 200，流水 500，278ms
 UAT 租户清理 PASS
 ```
 
