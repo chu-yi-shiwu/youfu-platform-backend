@@ -1,0 +1,309 @@
+// 资产借还 + 调拨审批（2026-11-29）。
+// 调拨创建仍复用 POST /assets/:id/transfer（语义改为创建申请），本 router 负责列表/审批/接收。
+// 所有写操作沿用 asset.manage；审批强制“申请人不能审批自己”。
+import { Router } from 'express';
+import { z } from 'zod';
+import type { PoolClient } from 'pg';
+import { withTenantClient } from '../db/pool.js';
+import { AppError } from '../middleware/error.js';
+import { requirePermission } from '../middleware/role.js';
+import { emitDomainEvent } from '../db/eventBus.js';
+import { requireModuleWrites } from '../middleware/moduleGuard.js';
+
+const router = Router();
+router.use(requireModuleWrites('asset'));
+
+function actorOf(auth: any): string {
+  return String(auth?.username || auth?.userId || auth?.role || 'system');
+}
+
+function parseDueDate(raw?: string | null): string | null {
+  if (!raw) return null;
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) throw new AppError('BAD_PARAM', 'due_at is invalid', 400);
+  return d.toISOString();
+}
+
+async function requireAsset(client: PoolClient, tenantId: string, assetId: string) {
+  const r = await client.query(`SELECT id, status, location FROM asset WHERE id=$1 AND tenant_id=$2`, [assetId, tenantId]);
+  if (r.rowCount === 0) throw new AppError('NOT_FOUND', 'asset not found', 404);
+  return r.rows[0];
+}
+
+// ============ 借出/归还 ============
+
+const loanSchema = z.object({
+  borrower_name: z.string().trim().min(1).max(100),
+  borrower_phone: z.string().trim().max(30).optional(),
+  department: z.string().trim().max(100).optional(),
+  purpose: z.string().trim().max(500).optional(),
+  due_at: z.string().trim().max(40).optional(),
+  condition_out: z.string().trim().max(500).optional(),
+  note: z.string().trim().max(500).optional(),
+});
+
+router.get('/assets/loans', async (req, res, next) => {
+  try {
+    const tenantId = res.locals.auth.tenantId;
+    const status = typeof req.query.status === 'string' ? req.query.status : '';
+    const assetId = typeof req.query.asset_id === 'string' ? req.query.asset_id : '';
+    const items = await withTenantClient(tenantId, async (client) => {
+      const params: unknown[] = [tenantId];
+      const conds: string[] = ['l.tenant_id=$1'];
+      if (status) { params.push(status); conds.push(`l.status=$${params.length}`); }
+      if (assetId) { params.push(assetId); conds.push(`l.asset_id=$${params.length}`); }
+      const r = await client.query(
+        `SELECT l.*, a.asset_no, a.name AS asset_name, a.location AS asset_location,
+                (l.status='borrowed' AND l.due_at IS NOT NULL AND l.due_at < now()) AS is_overdue
+           FROM asset_loan l JOIN asset a ON a.id=l.asset_id AND a.tenant_id=l.tenant_id
+          WHERE ${conds.join(' AND ')}
+          ORDER BY (l.status='borrowed') DESC, l.loan_at DESC
+          LIMIT 1000`,
+        params,
+      );
+      return r.rows;
+    });
+    return res.json({ ok: true, code: 0, items });
+  } catch (e) { next(e); }
+});
+
+router.post('/assets/:id/loan', async (req, res, next) => {
+  try {
+    const auth = res.locals.auth;
+    const tenantId = auth.tenantId;
+    const b = loanSchema.parse(req.body);
+    const dueAt = parseDueDate(b.due_at);
+    const item = await withTenantClient(tenantId, async (client) => {
+      await requirePermission(auth, client, 'asset.manage');
+      const asset = await requireAsset(client, tenantId, req.params.id);
+      if (asset.status === 'disposed') throw new AppError('CONFLICT', '已处置资产不能借出', 409);
+      const active = await client.query(
+        `SELECT 1 FROM asset_loan WHERE tenant_id=$1 AND asset_id=$2 AND status='borrowed' LIMIT 1`,
+        [tenantId, req.params.id],
+      );
+      if (active.rowCount) throw new AppError('CONFLICT', '该资产已借出，请先归还', 409);
+      const r = await client.query(
+        `INSERT INTO asset_loan
+           (tenant_id, asset_id, borrower_name, borrower_phone, department, purpose,
+            due_at, condition_out, note, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+        [tenantId, req.params.id, b.borrower_name, b.borrower_phone ?? null, b.department ?? null,
+          b.purpose ?? null, dueAt, b.condition_out ?? null, b.note ?? null, actorOf(auth)],
+      );
+      await emitDomainEvent(client, {
+        tenantId, entityType: 'asset', entityId: req.params.id, type: 'asset_loaned',
+        actor: actorOf(auth), payload: { loan_id: r.rows[0].id, borrower_name: b.borrower_name, due_at: dueAt },
+      });
+      return r.rows[0];
+    });
+    return res.status(201).json({ ok: true, code: 0, item });
+  } catch (e) { next(e); }
+});
+
+router.post('/assets/loans/:id/return', async (req, res, next) => {
+  try {
+    const auth = res.locals.auth;
+    const tenantId = auth.tenantId;
+    const b = z.object({
+      condition_in: z.string().trim().max(500).optional(),
+      note: z.string().trim().max(500).optional(),
+    }).parse(req.body ?? {});
+    const item = await withTenantClient(tenantId, async (client) => {
+      await requirePermission(auth, client, 'asset.manage');
+      const cur = await client.query(
+        `SELECT * FROM asset_loan WHERE id=$1 AND tenant_id=$2 AND status='borrowed' FOR UPDATE`,
+        [req.params.id, tenantId],
+      );
+      if (cur.rowCount === 0) throw new AppError('NOT_FOUND', 'active loan not found', 404);
+      const r = await client.query(
+        `UPDATE asset_loan
+            SET status='returned', returned_at=now(), returned_by=$3,
+                condition_in=$4, note=COALESCE($5, note), updated_at=now()
+          WHERE id=$1 AND tenant_id=$2 RETURNING *`,
+        [cur.rows[0].id, tenantId, actorOf(auth), b.condition_in ?? null, b.note ?? null],
+      );
+      await emitDomainEvent(client, {
+        tenantId, entityType: 'asset', entityId: cur.rows[0].asset_id, type: 'asset_returned',
+        actor: actorOf(auth), payload: { loan_id: cur.rows[0].id, condition_in: b.condition_in ?? null },
+      });
+      return r.rows[0];
+    });
+    return res.json({ ok: true, code: 0, item });
+  } catch (e) { next(e); }
+});
+
+router.post('/assets/loans/:id/cancel', async (req, res, next) => {
+  try {
+    const auth = res.locals.auth;
+    const tenantId = auth.tenantId;
+    const item = await withTenantClient(tenantId, async (client) => {
+      await requirePermission(auth, client, 'asset.manage');
+      const cur = await client.query(
+        `SELECT * FROM asset_loan WHERE id=$1 AND tenant_id=$2 AND status='borrowed' FOR UPDATE`,
+        [req.params.id, tenantId],
+      );
+      if (cur.rowCount === 0) throw new AppError('NOT_FOUND', 'active loan not found', 404);
+      const r = await client.query(
+        `UPDATE asset_loan SET status='cancelled', returned_at=now(), returned_by=$3, updated_at=now()
+          WHERE id=$1 AND tenant_id=$2 RETURNING *`,
+        [cur.rows[0].id, tenantId, actorOf(auth)],
+      );
+      await emitDomainEvent(client, {
+        tenantId, entityType: 'asset', entityId: cur.rows[0].asset_id, type: 'asset_loan_cancelled',
+        actor: actorOf(auth), payload: { loan_id: cur.rows[0].id },
+      });
+      return r.rows[0];
+    });
+    return res.json({ ok: true, code: 0, item });
+  } catch (e) { next(e); }
+});
+
+// ============ 调拨申请/审批/接收 ============
+
+router.get('/assets/transfer-requests', async (req, res, next) => {
+  try {
+    const tenantId = res.locals.auth.tenantId;
+    const status = typeof req.query.status === 'string' ? req.query.status : '';
+    const items = await withTenantClient(tenantId, async (client) => {
+      const params: unknown[] = [tenantId];
+      const conds: string[] = ['t.tenant_id=$1'];
+      if (status) { params.push(status); conds.push(`t.status=$${params.length}`); }
+      return (await client.query(
+        `SELECT t.*, a.asset_no, a.name AS asset_name, a.location AS asset_location
+           FROM asset_transfer_request t JOIN asset a ON a.id=t.asset_id AND a.tenant_id=t.tenant_id
+          WHERE ${conds.join(' AND ')}
+          ORDER BY (t.status='pending') DESC, t.requested_at DESC
+          LIMIT 1000`,
+        params,
+      )).rows;
+    });
+    return res.json({ ok: true, code: 0, items });
+  } catch (e) { next(e); }
+});
+
+router.post('/assets/transfer-requests/:id/approve', async (req, res, next) => {
+  try {
+    const auth = res.locals.auth;
+    const tenantId = auth.tenantId;
+    const note = typeof req.body?.note === 'string' ? req.body.note.slice(0, 1000) : null;
+    const item = await withTenantClient(tenantId, async (client) => {
+      await requirePermission(auth, client, 'asset.manage');
+      const cur = await client.query(
+        `SELECT * FROM asset_transfer_request WHERE id=$1 AND tenant_id=$2 AND status='pending' FOR UPDATE`,
+        [req.params.id, tenantId],
+      );
+      if (cur.rowCount === 0) throw new AppError('NOT_FOUND', 'pending transfer request not found', 404);
+      if (cur.rows[0].requested_by && cur.rows[0].requested_by === actorOf(auth)) {
+        throw new AppError('FORBIDDEN', '调拨申请人不能审批自己的申请', 403);
+      }
+      const r = await client.query(
+        `UPDATE asset_transfer_request
+            SET status='approved', decided_by=$3, decided_at=now(), decision_note=$4, updated_at=now()
+          WHERE id=$1 AND tenant_id=$2 RETURNING *`,
+        [cur.rows[0].id, tenantId, actorOf(auth), note],
+      );
+      await emitDomainEvent(client, {
+        tenantId, entityType: 'asset', entityId: cur.rows[0].asset_id, type: 'asset_transfer_approved',
+        actor: actorOf(auth), payload: { request_id: cur.rows[0].id, to_location: cur.rows[0].to_location },
+      });
+      return r.rows[0];
+    });
+    return res.json({ ok: true, code: 0, item });
+  } catch (e) { next(e); }
+});
+
+router.post('/assets/transfer-requests/:id/reject', async (req, res, next) => {
+  try {
+    const auth = res.locals.auth;
+    const tenantId = auth.tenantId;
+    const note = typeof req.body?.note === 'string' ? req.body.note.slice(0, 1000) : null;
+    const item = await withTenantClient(tenantId, async (client) => {
+      await requirePermission(auth, client, 'asset.manage');
+      const cur = await client.query(
+        `SELECT * FROM asset_transfer_request WHERE id=$1 AND tenant_id=$2 AND status='pending' FOR UPDATE`,
+        [req.params.id, tenantId],
+      );
+      if (cur.rowCount === 0) throw new AppError('NOT_FOUND', 'pending transfer request not found', 404);
+      if (cur.rows[0].requested_by && cur.rows[0].requested_by === actorOf(auth)) {
+        throw new AppError('FORBIDDEN', '调拨申请人不能审批自己的申请', 403);
+      }
+      const r = await client.query(
+        `UPDATE asset_transfer_request
+            SET status='rejected', decided_by=$3, decided_at=now(), decision_note=$4, updated_at=now()
+          WHERE id=$1 AND tenant_id=$2 RETURNING *`,
+        [cur.rows[0].id, tenantId, actorOf(auth), note],
+      );
+      await emitDomainEvent(client, {
+        tenantId, entityType: 'asset', entityId: cur.rows[0].asset_id, type: 'asset_transfer_rejected',
+        actor: actorOf(auth), payload: { request_id: cur.rows[0].id, note },
+      });
+      return r.rows[0];
+    });
+    return res.json({ ok: true, code: 0, item });
+  } catch (e) { next(e); }
+});
+
+router.post('/assets/transfer-requests/:id/receive', async (req, res, next) => {
+  try {
+    const auth = res.locals.auth;
+    const tenantId = auth.tenantId;
+    const out = await withTenantClient(tenantId, async (client) => {
+      await requirePermission(auth, client, 'asset.manage');
+      const cur = await client.query(
+        `SELECT * FROM asset_transfer_request WHERE id=$1 AND tenant_id=$2 AND status='approved' FOR UPDATE`,
+        [req.params.id, tenantId],
+      );
+      if (cur.rowCount === 0) throw new AppError('NOT_FOUND', 'approved transfer request not found', 404);
+      const reqRow = cur.rows[0];
+      const a = await client.query(
+        `UPDATE asset SET location=$3, updated_at=now() WHERE id=$1 AND tenant_id=$2
+         RETURNING id, asset_no, name, location, status`,
+        [reqRow.asset_id, tenantId, reqRow.to_location],
+      );
+      if (a.rowCount === 0) throw new AppError('NOT_FOUND', 'asset not found', 404);
+      const r = await client.query(
+        `UPDATE asset_transfer_request
+            SET status='received', received_by=$3, received_at=now(), updated_at=now()
+          WHERE id=$1 AND tenant_id=$2 RETURNING *`,
+        [reqRow.id, tenantId, actorOf(auth)],
+      );
+      await emitDomainEvent(client, {
+        tenantId, entityType: 'asset', entityId: reqRow.asset_id, type: 'asset_transfer',
+        actor: actorOf(auth), payload: {
+          request_id: reqRow.id, from_location: reqRow.from_location, to_location: reqRow.to_location,
+        },
+      });
+      return { request: r.rows[0], asset: a.rows[0] };
+    });
+    return res.json({ ok: true, code: 0, ...out });
+  } catch (e) { next(e); }
+});
+
+router.post('/assets/transfer-requests/:id/cancel', async (req, res, next) => {
+  try {
+    const auth = res.locals.auth;
+    const tenantId = auth.tenantId;
+    const item = await withTenantClient(tenantId, async (client) => {
+      await requirePermission(auth, client, 'asset.manage');
+      const cur = await client.query(
+        `SELECT * FROM asset_transfer_request
+          WHERE id=$1 AND tenant_id=$2 AND status IN ('pending','approved') FOR UPDATE`,
+        [req.params.id, tenantId],
+      );
+      if (cur.rowCount === 0) throw new AppError('NOT_FOUND', 'active transfer request not found', 404);
+      const r = await client.query(
+        `UPDATE asset_transfer_request SET status='cancelled', updated_at=now()
+          WHERE id=$1 AND tenant_id=$2 RETURNING *`,
+        [cur.rows[0].id, tenantId],
+      );
+      await emitDomainEvent(client, {
+        tenantId, entityType: 'asset', entityId: cur.rows[0].asset_id, type: 'asset_transfer_cancelled',
+        actor: actorOf(auth), payload: { request_id: cur.rows[0].id },
+      });
+      return r.rows[0];
+    });
+    return res.json({ ok: true, code: 0, item });
+  } catch (e) { next(e); }
+});
+
+export default router;

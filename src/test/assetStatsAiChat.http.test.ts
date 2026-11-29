@@ -37,8 +37,14 @@ const fakeClient = {
       const set = permGrants[role] ?? [];
       return { rows: set.map((p) => ({ perm: p })), rowCount: set.length };
     }
+    if (sql.includes('SELECT id, location, status FROM asset WHERE id=$1 AND tenant_id=$2'))
+      return detailFound ? { rows: [{ id: 'a-1', location: detailRow.location, status: detailRow.status }], rowCount: 1 } : { rows: [], rowCount: 0 };
     if (sql.includes('SELECT * FROM asset WHERE id=$1 AND tenant_id=$2'))
       return detailFound ? { rows: [detailRow], rowCount: 1 } : { rows: [], rowCount: 0 };
+    if (sql.includes('FROM asset_transfer_request'))
+      return { rows: [], rowCount: 0 };
+    if (sql.includes('INSERT INTO asset_transfer_request'))
+      return { rows: [{ id: 'tr-1', asset_id: 'a-1', from_location: detailRow.location, to_location: params?.[3], status: 'pending', requested_by: 'operator' }], rowCount: 1 };
     if (sql.includes('FROM domain_event'))
       return { rows: [], rowCount: 0 };
     if (sql.includes('SELECT id FROM asset WHERE id=$1 AND tenant_id=$2'))
@@ -263,7 +269,7 @@ describe('asset.ts · 资产档案（GET/POST/PUT + 过滤器）', () => {
     expect(r.status).toBe(200);
     expect(emitDomainEvent).toHaveBeenCalledTimes(1);
     const arg = (emitDomainEvent as ReturnType<typeof vi.fn>).mock.calls[0][1] as any;
-    expect(arg.type).toBe('asset_transfer');
+    expect(arg.type).toBe('asset_transfer_requested');
     expect(arg.entityType).toBe('asset');
     expect(arg.payload.to_location).toBe('新仓库');
   });

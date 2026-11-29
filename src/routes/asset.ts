@@ -19,6 +19,7 @@ import { withRowSavepoint } from '../services/rowSavepoint.js';
 import { computeAssetDepreciation } from '../services/assetDepreciation.js';
 import { evaluateDisposalReversal } from '../services/assetDisposal.js';
 import { analyzeWorkflowReadiness } from '../services/assetWorkflowReadiness.js';
+import { createAssetTransferRequest } from '../services/assetTransfer.js';
 import { getWorkflowDef } from '../engine/workflowDef.js';
 import { scanUploadFile } from '../services/attachmentScan.js';
 import { mimeForUploadExt } from '../services/uploadPolicy.js';
@@ -219,19 +220,19 @@ router.post('/assets/:id/transfer', async (req, res, next) => {
   try {
     const auth = res.locals.auth;
     const tenantId = auth.tenantId;
-    const b = z.object({ location: z.string().min(1) }).parse(req.body);
+    const b = z.object({
+      location: z.string().min(1).optional(),
+      to_location: z.string().min(1).optional(),
+      reason: z.string().max(500).optional(),
+    }).refine((v) => !!(v.to_location || v.location), { message: 'to_location/location is required' }).parse(req.body);
     const item = await withTenantClient(tenantId, async (client) => {
       await requirePermission(auth, client, 'asset.manage');
-      const cur = await client.query(`SELECT * FROM asset WHERE id=$1 AND tenant_id=$2`, [req.params.id, tenantId]);
-      if (cur.rowCount === 0) throw new AppError('NOT_FOUND', 'asset not found', 404);
-      const r = await client.query(
-        `UPDATE asset SET location=$3, updated_at=now() WHERE id=$1 AND tenant_id=$2 RETURNING *`,
-        [req.params.id, tenantId, b.location],
-      );
-      const row = r.rows[0];
-      // P0 飞轮：资产调拨事件
-      await emitDomainEvent(client, { tenantId, entityType: 'asset', entityId: row.id, type: 'asset_transfer', actor: 'config_role', payload: { to_location: b.location } });
-      return row;
+      return createAssetTransferRequest(client, tenantId, {
+        assetId: req.params.id,
+        toLocation: (b.to_location ?? b.location)!,
+        reason: b.reason,
+        actor: auth.username ?? auth.userId ?? auth.role ?? 'system',
+      });
     });
     return res.json({ ok: true, code: 0, item });
   } catch (e) {

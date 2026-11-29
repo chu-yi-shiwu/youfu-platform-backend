@@ -4,7 +4,7 @@
     "title": "优服家 API",
     "version": "0.0.0-generated",
     "description": "多租户物业 SaaS 后端开放规范（M-3 交付）。\n\n**口径**：本文件由 `tools/generate_openapi.mjs` 自动扫描 `src/server.ts` 挂载表与 `src/routes/*.ts`、`src/webhook/routes.ts` 路由声明生成（generated，非手写）。\n\n**诚实边界**：summary/description 取自路由上方中文注释（启发式）；请求/响应 schema 为宽松骨架，字段一律以服务端实现为准，不编造字段。\n\n**鉴权**：租户/管理端 JWT Bearer；开放 API 走 X-App-Key + X-App-Secret（openApiAuth）；公开端点见各操作 security: []。",
-    "x-generated-at": "2026-11-29T06:34:00.587Z",
+    "x-generated-at": "2026-11-29T07:03:21.691Z",
     "x-generator": "tools/generate_openapi.mjs",
     "x-source": "src/server.ts + src/routes/*.ts + src/webhook/routes.ts（代码扫描口径）"
   },
@@ -137,6 +137,10 @@
     {
       "name": "assetStocktake",
       "description": "路由文件：src/routes/assetStocktake.ts"
+    },
+    {
+      "name": "assetOps",
+      "description": "路由文件：src/routes/assetOps.ts"
     },
     {
       "name": "asset",
@@ -10488,7 +10492,7 @@
           "assetStocktake"
         ],
         "summary": "GET /api/v1/assets/stocktakes",
-        "description": "来源：src/routes/assetStocktake.ts:145\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:146\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10514,7 +10518,7 @@
           "assetStocktake"
         ],
         "summary": "POST /api/v1/assets/stocktakes",
-        "description": "来源：src/routes/assetStocktake.ts:182\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:183\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10554,7 +10558,7 @@
           "assetStocktake"
         ],
         "summary": "GET /api/v1/assets/stocktakes/{id}",
-        "description": "来源：src/routes/assetStocktake.ts:200\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:201\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10593,7 +10597,7 @@
           "assetStocktake"
         ],
         "summary": "POST /api/v1/assets/stocktakes/{id}/start",
-        "description": "来源：src/routes/assetStocktake.ts:219\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:220\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10644,7 +10648,7 @@
           "assetStocktake"
         ],
         "summary": "POST /api/v1/assets/stocktakes/{id}/scan",
-        "description": "来源：src/routes/assetStocktake.ts:256\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:257\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10695,7 +10699,7 @@
           "assetStocktake"
         ],
         "summary": "PATCH /api/v1/assets/stocktakes/{id}/items/{itemId}",
-        "description": "来源：src/routes/assetStocktake.ts:379\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:380\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10755,7 +10759,7 @@
           "assetStocktake"
         ],
         "summary": "POST /api/v1/assets/stocktakes/{id}/submit",
-        "description": "来源：src/routes/assetStocktake.ts:416\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:417\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10806,7 +10810,7 @@
           "assetStocktake"
         ],
         "summary": "POST /api/v1/assets/stocktakes/{id}/approve",
-        "description": "来源：src/routes/assetStocktake.ts:448\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:449\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10857,7 +10861,7 @@
           "assetStocktake"
         ],
         "summary": "POST /api/v1/assets/stocktakes/{id}/reject",
-        "description": "来源：src/routes/assetStocktake.ts:509\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:510\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10908,7 +10912,7 @@
           "assetStocktake"
         ],
         "summary": "POST /api/v1/assets/stocktakes/{id}/cancel",
-        "description": "来源：src/routes/assetStocktake.ts:537\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:538\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10959,7 +10963,7 @@
           "assetStocktake"
         ],
         "summary": "GET /api/v1/assets/stocktakes/{id}/export",
-        "description": "来源：src/routes/assetStocktake.ts:578\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:579\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10998,7 +11002,7 @@
           "assetStocktake"
         ],
         "summary": "GET /api/v1/assets/{id}/tags",
-        "description": "来源：src/routes/assetStocktake.ts:611\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:612\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11035,7 +11039,7 @@
           "assetStocktake"
         ],
         "summary": "POST /api/v1/assets/{id}/tags",
-        "description": "来源：src/routes/assetStocktake.ts:626\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:627\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11086,7 +11090,7 @@
           "assetStocktake"
         ],
         "summary": "DELETE /api/v1/assets/tags/{tagId}",
-        "description": "来源：src/routes/assetStocktake.ts:658\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:659\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11125,7 +11129,7 @@
           "assetStocktake"
         ],
         "summary": "GET /api/v1/assets/by-tag",
-        "description": "来源：src/routes/assetStocktake.ts:680\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:681\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11147,13 +11151,426 @@
         }
       }
     },
+    "/api/v1/assets/loans": {
+      "get": {
+        "tags": [
+          "assetOps"
+        ],
+        "summary": "GET /api/v1/assets/loans",
+        "description": "来源：src/routes/assetOps.ts:45\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "骨架占位：字段以服务端实现为准"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assets/{id}/loan": {
+      "post": {
+        "tags": [
+          "assetOps"
+        ],
+        "summary": "POST /api/v1/assets/{id}/loan",
+        "description": "来源：src/routes/assetOps.ts:70\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "HTTP 201",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "骨架占位：字段以服务端实现为准"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数（原代码声明形如 :param）"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "骨架占位：请求字段以服务端实现为准"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assets/loans/{id}/return": {
+      "post": {
+        "tags": [
+          "assetOps"
+        ],
+        "summary": "POST /api/v1/assets/loans/{id}/return",
+        "description": "来源：src/routes/assetOps.ts:103\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "骨架占位：字段以服务端实现为准"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数（原代码声明形如 :param）"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "骨架占位：请求字段以服务端实现为准"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assets/loans/{id}/cancel": {
+      "post": {
+        "tags": [
+          "assetOps"
+        ],
+        "summary": "POST /api/v1/assets/loans/{id}/cancel",
+        "description": "来源：src/routes/assetOps.ts:135\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "骨架占位：字段以服务端实现为准"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数（原代码声明形如 :param）"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "骨架占位：请求字段以服务端实现为准"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assets/transfer-requests": {
+      "get": {
+        "tags": [
+          "assetOps"
+        ],
+        "summary": "GET /api/v1/assets/transfer-requests",
+        "description": "来源：src/routes/assetOps.ts:163\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "骨架占位：字段以服务端实现为准"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assets/transfer-requests/{id}/approve": {
+      "post": {
+        "tags": [
+          "assetOps"
+        ],
+        "summary": "POST /api/v1/assets/transfer-requests/{id}/approve",
+        "description": "来源：src/routes/assetOps.ts:184\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "骨架占位：字段以服务端实现为准"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数（原代码声明形如 :param）"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "骨架占位：请求字段以服务端实现为准"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assets/transfer-requests/{id}/reject": {
+      "post": {
+        "tags": [
+          "assetOps"
+        ],
+        "summary": "POST /api/v1/assets/transfer-requests/{id}/reject",
+        "description": "来源：src/routes/assetOps.ts:215\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "骨架占位：字段以服务端实现为准"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数（原代码声明形如 :param）"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "骨架占位：请求字段以服务端实现为准"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assets/transfer-requests/{id}/receive": {
+      "post": {
+        "tags": [
+          "assetOps"
+        ],
+        "summary": "POST /api/v1/assets/transfer-requests/{id}/receive",
+        "description": "来源：src/routes/assetOps.ts:246\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "骨架占位：字段以服务端实现为准"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数（原代码声明形如 :param）"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "骨架占位：请求字段以服务端实现为准"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assets/transfer-requests/{id}/cancel": {
+      "post": {
+        "tags": [
+          "assetOps"
+        ],
+        "summary": "POST /api/v1/assets/transfer-requests/{id}/cancel",
+        "description": "来源：src/routes/assetOps.ts:282\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "骨架占位：字段以服务端实现为准"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数（原代码声明形如 :param）"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "骨架占位：请求字段以服务端实现为准"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/assets": {
       "get": {
         "tags": [
           "asset"
         ],
         "summary": "GET /api/v1/assets",
-        "description": "来源：src/routes/asset.ts:57\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:58\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11179,7 +11596,7 @@
           "asset"
         ],
         "summary": "POST /api/v1/assets",
-        "description": "来源：src/routes/asset.ts:95\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:96\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11219,7 +11636,7 @@
           "asset"
         ],
         "summary": "PUT /api/v1/assets/{id}",
-        "description": "来源：src/routes/asset.ts:148\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:149\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11268,7 +11685,7 @@
           "asset"
         ],
         "summary": "单个资产详情（含折旧净值）：列表只返回原始字段，详情按需计算，避免列表被派生字段污染。",
-        "description": "来源：src/routes/asset.ts:1247\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:1248\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11307,7 +11724,7 @@
           "asset"
         ],
         "summary": "POST /api/v1/assets/{id}/transfer",
-        "description": "来源：src/routes/asset.ts:218\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:219\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11358,7 +11775,7 @@
           "asset"
         ],
         "summary": "故障报修 → 转标准维修工单（进入既有派单流）；同时维护 linked_order_ids 供 history 反查",
-        "description": "来源：src/routes/asset.ts:243\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:244\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11409,7 +11826,7 @@
           "asset"
         ],
         "summary": "资产报废/处置（2026-11-17 P1）：不物理删除，保留原因/方式/残值/操作人/时间。",
-        "description": "来源：src/routes/asset.ts:288\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:289\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11460,7 +11877,7 @@
           "asset"
         ],
         "summary": "POST /api/v1/assets/{id}/dispose/reversal",
-        "description": "来源：src/routes/asset.ts:335\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:336\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11511,7 +11928,7 @@
           "asset"
         ],
         "summary": "GET /api/v1/assets/disposal-reversals",
-        "description": "来源：src/routes/asset.ts:389\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:390\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11539,7 +11956,7 @@
           "asset"
         ],
         "summary": "GET /api/v1/assets/{id}/disposal-reversals",
-        "description": "来源：src/routes/asset.ts:413\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:414\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11578,7 +11995,7 @@
           "asset"
         ],
         "summary": "POST /api/v1/assets/disposal-reversals/{rid}/approve",
-        "description": "来源：src/routes/asset.ts:431\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:432\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11629,7 +12046,7 @@
           "asset"
         ],
         "summary": "POST /api/v1/assets/disposal-reversals/{rid}/reject",
-        "description": "来源：src/routes/asset.ts:496\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:497\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11680,7 +12097,7 @@
           "asset"
         ],
         "summary": "============ 资产报障流程配置预检 ============",
-        "description": "来源：src/routes/asset.ts:534\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:535\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11708,7 +12125,7 @@
           "asset"
         ],
         "summary": "关联工单历史（只读聚合）：读 work_orders WHERE id = ANY(linked_order_ids)",
-        "description": "来源：src/routes/asset.ts:550\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:551\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11747,7 +12164,7 @@
           "asset"
         ],
         "summary": "GET /api/v1/assets/{id}/maintenance",
-        "description": "来源：src/routes/asset.ts:589\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:590\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11784,7 +12201,7 @@
           "asset"
         ],
         "summary": "POST /api/v1/assets/{id}/maintenance",
-        "description": "来源：src/routes/asset.ts:606\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:607\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11835,7 +12252,7 @@
           "asset"
         ],
         "summary": "PUT /api/v1/assets/maintenance/{mid}",
-        "description": "来源：src/routes/asset.ts:636\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:637\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11884,7 +12301,7 @@
           "asset"
         ],
         "summary": "DELETE /api/v1/assets/maintenance/{mid}",
-        "description": "来源：src/routes/asset.ts:676\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:677\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11923,7 +12340,7 @@
           "asset"
         ],
         "summary": "GET /api/v1/assets/import-template",
-        "description": "来源：src/routes/asset.ts:731\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:732\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11951,7 +12368,7 @@
           "asset"
         ],
         "summary": "GET /api/v1/assets/export",
-        "description": "来源：src/routes/asset.ts:765\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:766\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11979,7 +12396,7 @@
           "asset"
         ],
         "summary": "POST /api/v1/assets/import",
-        "description": "来源：src/routes/asset.ts:786\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:787\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -12019,7 +12436,7 @@
           "asset"
         ],
         "summary": "============ 资产到期提醒（保修 / 维保计划） ============",
-        "description": "来源：src/routes/asset.ts:835\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:836\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -12047,7 +12464,7 @@
           "asset"
         ],
         "summary": "手动忽略到期提醒（租户内持久化；不删除业务数据，只隐藏提醒）",
-        "description": "来源：src/routes/asset.ts:882\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:883\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -12087,7 +12504,7 @@
           "asset"
         ],
         "summary": "已忽略提醒列表：只展示当前仍生效的忽略记录（历史恢复记录保留在表中可审计）",
-        "description": "来源：src/routes/asset.ts:916\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:917\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -12115,7 +12532,7 @@
           "asset"
         ],
         "summary": "恢复已忽略提醒：保留忽略历史，只标记 restored_at/restored_by",
-        "description": "来源：src/routes/asset.ts:945\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:946\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -12155,7 +12572,7 @@
           "asset"
         ],
         "summary": "============ 资产统计 / 折旧 ============",
-        "description": "来源：src/routes/asset.ts:972\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:973\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -12183,7 +12600,7 @@
           "asset"
         ],
         "summary": "POST /api/v1/assets/batch",
-        "description": "来源：src/routes/asset.ts:1051\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:1052\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -12223,7 +12640,7 @@
           "asset"
         ],
         "summary": "============ 资产附件（元数据落库，文件走 /upload） ============",
-        "description": "来源：src/routes/asset.ts:1124\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:1125\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -12260,7 +12677,7 @@
           "asset"
         ],
         "summary": "POST /api/v1/assets/{id}/attachments",
-        "description": "来源：src/routes/asset.ts:1140\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:1141\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -12311,7 +12728,7 @@
           "asset"
         ],
         "summary": "DELETE /api/v1/assets/attachments/{aid}",
-        "description": "来源：src/routes/asset.ts:1221\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/asset.ts:1222\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
