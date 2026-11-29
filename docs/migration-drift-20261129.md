@@ -143,6 +143,18 @@ cd /opt/youfu/backend && /opt/node16/bin/node dist/db/migrationDrift.js
 
 非 0 直接中止发布并回滚。详见 `docs/runbook.md` §6.1。
 
+2026-11-29 16:34 首次带门禁部署：
+
+```text
+repoFiles=143 ledgerEntries=147 aliases=4
+missing=[] unknown=[] aliasProblems=[]
+schema=17/17
+current=/opt/youfu/releases/20261129T082628-04e9908980e0
+backup=/opt/youfu/backups/r1112-20261129T163456
+```
+
+门禁输出保存在 release 目录 `migration-drift.json`，部署后 `_migrations` 147、`/opt/youfu/backend/*.sql` 143。
+
 ## 9. 仍未完成
 
 - `scripts/dispatch-energy-callbacks.mjs` 已有，但 ECS 上没有 systemd timer/service，且 `.env` 没有 `ENERGY_PLATFORM_WEBHOOK_URL`。当前能耗工单为 0，outbox 不会积压；一旦能源平台开始建单，回调不会自动投递。接入前必须补 timer + 出站 URL/密钥，并监控 `dead_letter`。

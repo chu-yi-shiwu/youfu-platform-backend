@@ -74,6 +74,19 @@ GET    /assets/by-tag?tag=
 - 新增 `assetStocktake.pglite.test.ts`：计划→快照→正常/位置不符/未登记盘盈/范围外盘盈→提交盘亏→自审拦截→二审调整→标签绑定/查询/解绑。
 - live 只读烟测：`/assets/stocktakes` 200、`/assets` 200、`/assets/:id/tags` 200；未登录 401。
 - 迁移 136 已在主库应用并登记 `_migrations`；仓库里 128-134 等其他未登记迁移**不属于本 release，未应用**。
+  - **2026-11-29 更正**：128–134 已在 r11.12 备份后补应用并登记，详见 `docs/migration-drift-20261129.md`。
+
+## 5.1 r11.12 补强（2026-11-29）
+
+审查发现盘点页“后端有责任人差异、前端看不到也改不了”和“范围值自由手输易盘出 0 条”两个缺口，本版修复：
+
+- 盘点明细新增「账面责任人 / 实际责任人」两列。
+- 新增单条「修正」入口，调用已有 `PATCH /assets/stocktakes/:id/items/:itemId`；运行中/待审批均可修正，不必只能全量通过/驳回。
+- PATCH 的 `note` 语义明确：省略保留原备注，显式 `null` 清空，字符串覆盖。
+- 新建盘点的范围值改为从 `GET /assets/scope-options` 返回的真实部门/位置/财务分类下拉选择，不再自由手输；选项来自当前租户资产，去重去空。
+- 盘点 CSV 导出本就包含责任人列，前端补齐后与导出口径一致。
+
+测试：`assetStocktake.pglite.test.ts` 新增单条修正归零、note 清空/保留；`AssetStocktakePage.test.tsx` 新增责任人列、修正 PATCH、范围选项接线。
 
 ## 6. 后续芯片标签
 

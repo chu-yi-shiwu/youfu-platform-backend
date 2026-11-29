@@ -63,3 +63,23 @@ POST /assets/transfer-requests/:id/cancel
 - 新增 `assetOps.pglite.test.ts`：借出→重复 409→归还→再借；调拨申请→位置不变→自审 403→二审→接收后位置更新。
 - live 只读：`/assets/loans` 200、`/assets/transfer-requests` 200、`/assets/stocktakes` 200；未登录 401。
 - 迁移 137 已应用并登记；128-134 等其他未登记迁移不属于本 release，未应用。
+
+## 7. r11.12 补强（2026-11-29）
+
+审查发现“已借出仍显示在用”和“接收时静默覆盖位置”两个缺口，本版修复：
+
+- `GET /assets` / `GET /assets/:id` 返回 `active_loan_id`、`active_borrower`、`active_loan_due_at`、`active_loan_overdue`；资产列表显示“借出中/已逾期”。
+- 借出与调拨互斥：
+  - 借出中不能创建调拨申请；
+  - 有待审批/待接收调拨时不能借出；
+  - 创建时的检查用于尽早反馈，**最终一致性由接收门禁保证**。
+- 调拨接收前锁资产并校验：
+  - 资产未处置；
+  - 当前 `location` 仍等于申请时 `from_location`；
+  - 无 active loan；
+  - 条件更新同时带 `location IS NOT DISTINCT FROM from_location`，防止检查后漂移。
+  任一不满足返回 409，申请保持 `approved`，由操作员取消后重新发起。
+- 时间线：`asset_transfer` 读 `from_location/to_location`，并补齐 `asset_transfer_requested/approved/rejected/cancelled`、`asset_loaned/returned/loan_cancelled`、`asset_tag_bound/unbound`、`asset_stocktake_adjusted` 中文文案。
+- 前端借出资产选择器禁用“借出中”资产；调拨弹窗对借出中资产给出警示并禁用提交。
+
+测试：`assetOps.pglite.test.ts` 新增位置漂移、已处置、审批后并发借出三类接收 409；`assetEventText.test.ts` 覆盖调拨 from/to 与事件标签。

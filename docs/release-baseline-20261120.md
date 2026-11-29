@@ -561,6 +561,55 @@ r11.11 增补：
 - 盘点详情新增「批量导入标签」，可直接粘贴 UHF 读写器导出的 EPC 列表；
 - 为 RFID 硬件试点准备好软件入口；EPC/UID 只做识别，不做权限凭证。
 
+## 15.11 r11.12：迁移账本门禁 + 资产保管缺口
+
+| 项 | 值 |
+| --- | --- |
+| 后端 commit | `04e9908980e0a134f4de1ac0a1e2e0904a055dca` |
+| tag | `release-20261129-r11.12` |
+| backend CI | run `46242718304`，success |
+| artifact | `youfu-release-04e9908980e0a134f4de1ac0a1e2e0904a055dca`，875,381 bytes |
+| artifact zip sha256 | `bc6397ff4ce9a2d0ba0437089b9b1b855ca894a7683baa86de8a12380fa29ec9` |
+| 本地构建 dist | 165 文件；sha256 `867619c268a8a10099bb888132436ae6134b57ada6cd0c2bee9f2842976d0752` |
+| release ID | `20261129T082628-04e9908980e0` |
+| 当前 release | `/opt/youfu/releases/20261129T082628-04e9908980e0` |
+| 前端 commit | `13d0319`，tag `release-20261129-dashboard-r8` |
+| 主站 PC asset | `assets/index-DeFG-yPd.js` |
+| PC pilot asset | `assets/index-BpXggtHn.js` |
+| 后端全量 | 237 文件 / 2733 用例 |
+| 前端全量 | 42 文件 / 285 用例 |
+| 部署前账本门禁 | 143/143 迁移已登记；17/17 Schema probe 通过 |
+
+### P0 迁移账本对账
+
+- 应用前主库 `_migrations` 140 条；仓库 143 个迁移；128–134 未登记且 Schema 缺失。
+- 备份：`/opt/youfu/backups/pre-128-134-20261129T160132.dump`（8,042,691 bytes，sha256 `c953c787157b49b5d211080552bc87da644db2b2cb25d906736ae07fccba6649`）。
+- 按顺序应用 128→134；应用后账本 147 条 = 143 仓库文件 + 4 条历史改名别名。
+- 触发器事务内冒烟：能耗工单插入/改派 → `lifecycle_phase` 与 outbox 2 条正确；ROLLBACK 后 0 残留。
+- 新增 `migration-contract.json` + `dist/db/migrationDrift.js`：仓库迁移 ↔ `_migrations` ↔ 关键 Schema 三方对账，fail-closed。
+- CI artifact 增补 `*.sql` + `migration-contract.json`；部署脚本先同步 143 个 SQL 再跑门禁，解决“服务器只有 113 个旧 SQL、只传 dist”的同源缺口。
+- 历史别名：033→036、053b→106、053c→107、105→114；已应用迁移不重命名。
+
+### 资产 P1 补强
+
+- `GET /assets` / `GET /assets/:id` 返回 active loan；列表显示借出中/已逾期；借出资产选择器禁用。
+- 借出与调拨互斥；接收门禁校验未处置、位置未漂移、无 active loan，条件更新防并发覆盖。
+- 时间线修正 `asset_transfer` 的 `from_location/to_location`，补齐调拨/借还/标签/盘点调整中文事件。
+- 盘点页补责任人列、单条修正、真实范围下拉；PATCH note 支持省略保留/显式清空。
+- 未拆分 `asset.manage`：现场执行权限放宽需产品确认，本轮不擅自扩权。
+
+### Live 烟测
+
+```text
+health/ready 200
+main asset assets/index-DeFG-yPd.js
+pilot asset assets/index-BpXggtHn.js
+SQL 143 / _migrations 147
+/assets、/assets/loans、/assets/transfer-requests、/assets/stocktakes、/assets/scope-options 未登录均 401
+/pilot/asset-operations、/pilot/asset-stocktakes、/pilot/asset-labels 均 200
+部署后 backend 无新增 error
+```
+
 ## 16. 约束
 
 - `release-manifest.json` / `release-baseline.json` 是可复现发布 artifact，不进入源码库；
