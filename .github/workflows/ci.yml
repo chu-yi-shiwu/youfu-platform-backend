@@ -21,6 +21,9 @@ jobs:
       - name: Install deps
         run: npm ci
 
+      - name: OpenAPI freshness
+        run: node tools/check-openapi-fresh.mjs
+
       - name: Typecheck
         run: npm run typecheck
 

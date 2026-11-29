@@ -278,7 +278,7 @@ for (const p of SERVER_API_INLINE) {
   totalOps++;
 }
 
-const now = new Date().toISOString();
+const now = process.env.OPENAPI_GENERATED_AT || new Date().toISOString();
 const spec = {
   openapi: '3.1.0',
   info: {

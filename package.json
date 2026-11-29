@@ -42,6 +42,8 @@
     "preflight:asset-workflow": "node scripts/asset-workflow-preflight.mjs",
     "manifest": "node scripts/release-manifest.mjs",
     "baseline": "node scripts/release-baseline.mjs",
+    "openapi": "node tools/generate_openapi.mjs",
+    "openapi:check": "node tools/check-openapi-fresh.mjs",
     "diag:wechat": "node scripts/wechat-notify-diagnose.mjs",
     "diag:wechat-template": "node scripts/wechat-template-verify.mjs",
     "audit:workbench-stats": "node scripts/audit-workbench-stats.mjs",

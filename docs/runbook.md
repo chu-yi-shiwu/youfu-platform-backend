@@ -96,17 +96,33 @@ npm ci
 npm run typecheck
 npm test
 npm run release-gate
+npm run openapi:check
 npm run build
 ```
 
-通过标准（2026-11-07 基线）：
+通过标准（以当次实际输出为准）：
 
 - `tsc --noEmit` exit 0；
-- 后端全量 **199 文件 / 2442 用例**全绿（以当次实际输出为准）；
-- `releaseGate` 通过：116 个迁移命名规范、80 张租户表 RLS、SQL 列引用全部命中 DDL；
+- 后端全量全绿（当前基线 **238 文件 / 2739 用例**）；
+- `releaseGate` 通过：145 个迁移命名规范、租户表 RLS、SQL 列引用全部命中 DDL；
+- `openapi:check` 通过（spec 必须由当前代码生成，行号漂移也会被拦）；
 - `dist/server.js` 生成。
 
 > 只更新 `src/` 不重建 `dist/` 会继续跑旧代码——这是原部署链最隐蔽的坑。
+
+### 3.1 资产模块发版附加 UAT
+
+资产盘点/借还/调拨/权限相关发版，在 ECS 额外跑：
+
+```bash
+cd /opt/youfu/backend
+ENV_FILE=.env PGDATABASE=youfu PILOT_API_BASE=http://127.0.0.1:4001/api/v1 \
+  /opt/node16/bin/node scripts/uat-asset-permissions-r1115.mjs
+```
+
+- 只创建 `uat-perm-*` 隔离租户，结束按 tenant_id 清理；
+- 覆盖盘点执行/审批边界、借出/调拨、500 条批扫与流水条数；
+- 任一项 FAIL 即停止发布，先修再发。
 
 ---
 
