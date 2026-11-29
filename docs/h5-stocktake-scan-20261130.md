@@ -1,5 +1,7 @@
 # H5 微信内相机扫码（2026-11-30）
 
+> **当前生产状态**：代码已上线，但未配置公众号 `WECHAT_APPID/WECHAT_APPSECRET`，`/wechat/jssdk-config` 返回 503，H5 实际回退手输/USB。`MP_*` 是小程序凭证，不能代替。启用步骤见 `docs/h5-jssdk-credentials-20261130.md`。
+
 ## 1. 背景
 
 H5 盘点执行页此前只有手输/USB 扫码枪；微信内置浏览器没有相机扫码入口。小程序有 `wx.scanCode`，但 H5 也需要一个可用的相机路径，否则现场用 H5 的 worker 只能手输。

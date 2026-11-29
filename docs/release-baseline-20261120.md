@@ -1019,6 +1019,8 @@ health/ready 200
 - `h5StocktakePage.test.tsx`：微信内扫码按钮 → 直接提交；
 - 原有在线/离线扫码用例全绿。
 
+> 生产未配置公众号 `WECHAT_APPID/WECHAT_APPSECRET`，`/wechat/jssdk-config` 返回 503，H5 实际回退手输/USB；见 15.22。
+
 ## 15.21 H5 资产查询页微信扫码
 
 | 项 | 值 |
@@ -1031,6 +1033,43 @@ health/ready 200
 | 后端 | r11.18.1，未改 |
 
 `/h5/scan` 在微信内显示「扫码」，扫到码后自动查询资产/工单；非微信仍手输/USB。与盘点页共用 `h5/wxJssdk.ts`，不重复 `wx.config`。测试 `h5ScanPage.test.tsx` 覆盖扫码自动查询与非微信回退。
+
+> 同上：公众号 JSSDK 凭证未配置，生产当前实际回退手输/USB；见 15.22。
+
+## 15.22 r11.18.3：JSSDK 凭证边界
+
+| 项 | 值 |
+| --- | --- |
+| 后端 commit | `50df3deda2077652ea101e541e03e253d2457753` |
+| tag | `release-20261130-r11.18.3` |
+| CI | run `46288618358`，success；artifact `15320567690`，890,923 bytes |
+| artifact sha256 | `65966cc86fcb0f953df3bab7d4593d1a65d984b04e1898fa5aad88ff9d1ab451` |
+| dist sha256 | `80b460796d602a7bb0648e201044f6cc8f1ff9cbcddbf2fbe7109906f469971f` |
+| release ID | `20261129T171600-50df3deda207` |
+| 当前 release | `/opt/youfu/releases/20261129T171600-50df3deda207` |
+| 迁移 | 无新增；148/152、23/23 |
+
+### 根因
+
+r11.18.2 把 `MP_APPID/MP_APPSECRET`（小程序凭证）别名给 H5 JSSDK，签名接口返回 200，但 `wx.config` 在微信端会 invalid signature，属于假可用。H5 JSSDK 必须用公众号 `WECHAT_APPID/WECHAT_APPSECRET`。
+
+### 修复
+
+- 回退 MP_* 别名，只认公众号 `WECHAT_*`；
+- 未配置时保持 503；
+- 测试锁死 `MP_* -> false`、`WECHAT_* -> true`；
+- H5 页面回退手输/USB，不假装相机可用。
+
+### Live
+
+```text
+GET /wechat/jssdk-config -> 503 WECHAT_CFG
+message=请设置公众号 WECHAT_APPID/WECHAT_APPSECRET；MP_* 是小程序凭证，不可代替
+health/ready 200
+门禁 148/148 + 23/23
+```
+
+启用步骤见 `docs/h5-jssdk-credentials-20261130.md`。
 
 ## 16. 约束
 

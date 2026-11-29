@@ -126,6 +126,7 @@ ENV_FILE=.env PGDATABASE=youfu PILOT_API_BASE=http://127.0.0.1:4001/api/v1 \
 - 覆盖盘点执行/审批边界、借出/调拨、500 条批扫与流水条数；
 - r11.18 起同时覆盖 `/mobile/stocktakes` 移动端点、`client_scan_id` 幂等、个人/科室/租户级可见性；
 - 发版后额外验证：worker token `ch=mp/h5` 调 `/mobile/stocktakes` 200，调 PC `/assets/stocktakes` 403，但 `GET /assets?code=` 必须仍 200（PC 渠道守卫不得截获 assetRouter）；H5 `/h5/` 与 `/h5/login` 200；
+- H5 微信扫码：`GET /wechat/jssdk-config?url=...` 200 才算相机可用；503 表示公众号 `WECHAT_APPID/WECHAT_APPSECRET` 未配置，H5 回退手输，不能用 `MP_*` 冒充；见 `docs/h5-jssdk-credentials-20261130.md`；
 - 任一项 FAIL 即停止发布，先修再发。
 
 ---

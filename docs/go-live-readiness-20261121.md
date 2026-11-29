@@ -4,11 +4,11 @@
 
 | 项 | 状态 |
 | --- | --- |
-| 后端发布 | r11.18.1，当前 `/opt/youfu/releases/20261129T161014-ff76fd8588e2`；分支 `hotfix/r11.18-mobile-stocktake` |
-| 后端 CI | run `46282463986`，success；artifact `15318397730` |
+| 后端发布 | r11.18.3，当前 `/opt/youfu/releases/20261129T171600-50df3deda207`；分支 `hotfix/r11.18-mobile-stocktake` |
+| 后端 CI | run `46288618358`，success；artifact `15320567690` |
 | 主站前端 | 已部署，index asset `assets/index-BF2evXf8.js`；commit `ade3bdc` |
 | PC pilot 前端 | 已部署，index asset `assets/index-R_oa0lVr.js` |
-| H5 | 已部署，index asset `assets/index-CDds9tNw.js`；commit `39d2027`（tag `release-20261130-h5-r2`）；worker/admin 双契约；`channel=h5`；微信内盘点/资产查询均可相机扫码 |
+| H5 | 已部署，index asset `assets/index-CDds9tNw.js`；commit `39d2027`（tag `release-20261130-h5-r2`）；worker/admin 双契约；`channel=h5`；微信内扫码代码已上线，但生产缺公众号 JSSDK 凭证，当前回退手输/USB |
 | pilot 小程序 | 5.9.35 开发版；manifest digest `da6a309a0572...`；44 / 44；移动盘点未更新 |
 | 主站小程序 | 5.10.5 **开发版已上传**（2026-11-30 00:35；commit `d4e08b2`，tag `release-20261130-mp-5.10.5`，manifest digest `b20fe29dde63...`，78 / 78）；含移动盘点列表/扫码/离线补传；预览码 `C:\Users\Administrator\Documents\youfu-mp-5.10.5-preview.png`；**待管理员设为体验版，未提交审核** |
 | live 边界烟测 | uat 租户 PASS，测后清理；真实租户只读复核 PASS |
@@ -17,7 +17,8 @@
 | 固定资产盘点 | r11.9 + r11.12–r11.18；计划/基线快照/扫码/盘盈盘亏/差异审批/CSV 导出；责任人列、单条修正、真实范围下拉；查询索引；扫码可 opt-in `asset.stocktake.execute`；批扫预加载 + 流水单条 INSERT；141 修复扫描流水序列授权；142 指定执行人；143 指定执行科室 + `client_scan_id` 幂等 + 渠道；144 回填账号手机号；H5 移动盘点/离线队列；真实 PG UAT PASS |
 | 移动盘点架构 | r11.18：`pc/mp/h5` 渠道矩阵 + JWT `ch` + 接口级守卫；`/mobile/stocktakes` BFF；可见性 admin > 个人 > 科室 > 租户；H5 离线队列；小程序复用同一契约。见 `docs/mobile-stocktake-architecture-20261129.md` |
 | 移动端资产查询 | r11.18.1 修复 PC 渠道守卫误截获 `/assets?code=`；worker h5 token 资产查询 200，PC `/assets/stocktakes` 403，`/mobile/stocktakes` 200；回归测试已加 |
-| H5 微信扫码 | H5 `h5/wxJssdk.ts` 共享 JSSDK：录音/扫码一次 `wx.config`；微信内盘点页、扫码查询页均可相机扫码；非微信回退手输/USB。见 `docs/h5-stocktake-scan-20261130.md` |
+| H5 微信扫码 | 代码已上线：`h5/wxJssdk.ts` 共享 JSSDK，盘点页/扫码查询页有相机入口；**生产缺公众号 `WECHAT_APPID/WECHAT_APPSECRET`，接口 503，当前回退手输/USB**；`MP_*` 是小程序凭证不可代替。见 `docs/h5-jssdk-credentials-20261130.md` |
+| H5 JSSDK 凭证 | 未配置公众号 `WECHAT_*`；`/wechat/jssdk-config` 503；不能用 `MP_*` 小程序凭证冒充；配置步骤见 `docs/h5-jssdk-credentials-20261130.md` |
 | 资产借还/调拨 | r11.10 + r11.12 + r11.13 + r11.14；借出/归还/取消、逾期标记；调拨申请→审批→接收，接收才改位置；列表/详情显示借出中/已逾期；借出与调拨互斥；创建锁 + 接收三重校验；借出弹窗每次刷新；借出可 opt-in `asset.loan.execute`；真实 PG UAT PASS |
 | 资产批量/RFID | r11.11 + r11.15；批量标签打印、盘点 `scan-batch`（≤500 条 EPC/编号，重复去重）；预加载资产/明细，流水合并 INSERT；真实 PG 500 条约 230–330ms；为 UHF 试点准备软件入口 |
 | 迁移账本 | r11.13–r11.18；128–134 已备份后补应用，140 查询索引、141 扫描流水序列授权、142 指定执行人、143 移动盘点架构、144 账号手机号回填已应用；`migration:drift` 148/148 迁移 + 23/23 Schema probe PASS；部署前 fail-closed |
