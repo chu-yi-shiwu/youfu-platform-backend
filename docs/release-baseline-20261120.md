@@ -712,6 +712,50 @@ SQL 144 / _migrations 148
 部署后 backend 无新增 error
 ```
 
+## 15.14 r11.15：盘点批扫预加载
+
+| 项 | 值 |
+| --- | --- |
+| 后端 commit | `a5ef871f46b46a1ec97e928a53bc3049365985d2` |
+| 分支 | `hotfix/r11.15-scan-batch` |
+| tag | `release-20261129-r11.15` |
+| backend CI | run `46254475674`，success |
+| artifact | `youfu-release-a5ef871f46b46a1ec97e928a53bc3049365985d2`，878,211 bytes |
+| artifact zip sha256 | `18dcd7c0c27027132eca2f5fa5ccb0df088f5d48acf8b40cac7ad010b4cf01d9` |
+| 本地构建 dist | 165 文件；sha256 `3a43b0086476bd47883e27d90f6a308698992ab72b19a8cd7e678906dee0eb4a` |
+| release ID | `20261129T105323-a5ef871f46b4` |
+| 当前 release | `/opt/youfu/releases/20261129T105323-a5ef871f46b4` |
+| 前端 | 不变：commit `4312bec`，tag `release-20261129-dashboard-r10` |
+| 主站 PC asset | `assets/index-z4KBT6zs.js` |
+| PC pilot asset | `assets/index-gDOplrAN.js` |
+| 后端全量 | 237 文件 / 2738 用例 |
+| 前端全量 | 42 文件 / 287 用例（不变） |
+| 迁移 | 无新增；144 仓库迁移，账本 148 |
+| 部署前门禁 | 144/144 迁移 + 18/18 Schema probe PASS |
+
+### 优化内容
+
+- `scan-batch` 先 `preloadScanCache`：一次加载计划明细、asset_id 资产、标签值对应资产、编号/二维码/序列号兜底资产；
+- 每条仍调用同一个 `processScan`，实际值/diff/盘盈/范围外/upsert 口径不变；
+- 扫描流水收集后一条多行 INSERT，重复 EPC 仍每条留流水；
+- 单条修正 `PATCH` 改为锁计划行，避免批扫期间修正被缓存覆盖；
+- 新增单扫 vs 批扫逐字段一致性测试、流水条数断言。
+
+### Live
+
+```text
+health/ready 200
+main asset assets/index-z4KBT6zs.js（前端未变）
+pilot asset assets/index-gDOplrAN.js
+SQL 144 / _migrations 148
+门禁 144/148 + 18/18
+/assets* 未登录均 401
+/pilot/asset-operations、/pilot/asset-stocktakes、/pilot/asset-labels 均 200
+部署后 backend 无新增 error
+```
+
+数据库备份：`/opt/youfu/backups/r1115-20261129T185947/db.dump`。
+
 ## 16. 约束
 
 - `release-manifest.json` / `release-baseline.json` 是可复现发布 artifact，不进入源码库；

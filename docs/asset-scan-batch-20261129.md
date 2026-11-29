@@ -41,7 +41,10 @@ r11.11 的 `POST /assets/stocktakes/:id/scan-batch` 对最多 500 条 EPC/编号
 - `assetStocktake.pglite.test.ts` 新增“单扫 vs 批扫口径一致”：
   正常、位置不符、未登记盘盈、范围外盘盈四类输入，逐字段比对 `kind/asset_id/surplus_tag/result/actual_*`，并比对 stats。
 - 原“重复 EPC 只保留一条盘盈”用例保留，并新增扫描流水条数断言（3 条输入 = 3 条流水）。
-- 后端全量见 release baseline。
+- 后端全量：237 文件 / 2738 用例；前端不变（42 文件 / 287 用例）。
+- CI：run `46254475674` success；artifact `15307741226`。
+- live 门禁：144 仓库迁移 + 4 别名 = 148 账本，18/18 Schema probe；SQL 144。
+- live `/assets*` 未登录 401；资产页/借还页/盘点页/标签页均 200；部署后 backend 无 error。
 
 ## 5. 边界
 
