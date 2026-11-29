@@ -155,6 +155,19 @@ backup=/opt/youfu/backups/r1112-20261129T163456
 
 门禁输出保存在 release 目录 `migration-drift.json`，部署后 `_migrations` 147、`/opt/youfu/backend/*.sql` 143。
 
+2026-11-29 17:30 r11.13 再次带门禁部署：
+
+```text
+repoFiles=144 ledgerEntries=148 aliases=4
+missing=[] unknown=[] aliasProblems=[]
+schema=18/18
+140_asset_query_indexes.sql applied
+current=/opt/youfu/releases/20261129T092238-b1f918f00176
+backup=/opt/youfu/backups/r1113-20261129T173016
+```
+
+首次 r11.13 部署在迁移器调用上失败（脚本内部已 `sudo -u postgres`，外层重复 sudo），失败发生在迁移前；已恢复 r11.12 代码/SQL 后修正脚本重跑。该失败不改变账本，保留首次备份 `r1113-20261129T172932` 供审计。
+
 ## 9. 仍未完成
 
 - `scripts/dispatch-energy-callbacks.mjs` 已有，但 ECS 上没有 systemd timer/service，且 `.env` 没有 `ENERGY_PLATFORM_WEBHOOK_URL`。当前能耗工单为 0，outbox 不会积压；一旦能源平台开始建单，回调不会自动投递。接入前必须补 timer + 出站 URL/密钥，并监控 `dead_letter`。

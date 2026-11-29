@@ -67,9 +67,13 @@ idx_asset_tenant_status_created   (tenant_id, status, created_at DESC)
 ## 6. 验证
 
 - 后端定向：`assetOps.pglite` + `openapiCoverage` 通过。
-- 后端全量：见 release baseline。
+- 后端全量：237 文件 / 2734 用例。
 - 前端全量：42 文件 / 286 用例。
-- live 门禁：r11.13 部署后应为 144 仓库文件 + 4 别名 = 148 账本，18/18 Schema probe。
+- CI：run `46247071154` success；artifact `15304217711`。
+- live 门禁：144 仓库文件 + 4 别名 = 148 账本，18/18 Schema probe 通过。
+- live SQL 144、`_migrations` 148，4 个查询索引均存在。
+- `/assets*` 未登录 401；`/pilot/asset-operations`、`/pilot/asset-stocktakes`、`/pilot/asset-labels` 均 200。
+- 首次部署因迁移脚本嵌套 `sudo` 失败，已在迁移前恢复到 r11.12；修正后重跑成功，备份 `r1113-20261129T173016`。
 
 ## 7. 已知边界
 

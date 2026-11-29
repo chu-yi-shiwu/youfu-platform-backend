@@ -610,6 +610,56 @@ SQL 143 / _migrations 147
 部署后 backend 无新增 error
 ```
 
+## 15.12 r11.13：资产创建锁 + 查询索引 + OpenAPI 修复
+
+| 项 | 值 |
+| --- | --- |
+| 后端 commit | `b1f918f001763a2b2b35206764764dc9b8311464` |
+| 分支 | `hotfix/r11.13-asset-hardening`（基于远程 main `7d88136`） |
+| tag | `release-20261129-r11.13` |
+| backend CI | run `46247071154`，success |
+| artifact | `youfu-release-b1f918f001763a2b2b35206764764dc9b8311464`，876,579 bytes |
+| artifact zip sha256 | `1051365d6601afbe6f51ceb0656db5b3321da04275f39909f9e088674f373a79` |
+| 本地构建 dist | 165 文件；sha256 `743be0c998f986ede29a8a565ac1055491085aa3ba611c55f4a78a84b1e14316` |
+| release ID | `20261129T092238-b1f918f00176` |
+| 当前 release | `/opt/youfu/releases/20261129T092238-b1f918f00176` |
+| 前端 commit | `b68e097`，tag `release-20261129-dashboard-r9` |
+| 主站 PC asset | `assets/index-DDNXNAiW.js` |
+| PC pilot asset | `assets/index-CSklRkRq.js` |
+| 后端全量 | 237 文件 / 2734 用例 |
+| 前端全量 | 42 文件 / 286 用例 |
+| 迁移 | `140_asset_query_indexes.sql`，账本 148 |
+| 部署前门禁 | 144/144 迁移 + 18/18 Schema probe PASS |
+
+### 修复内容
+
+- **OpenAPI 红门禁**：`7d88136` 在含并行 identity 路由的工作区生成 spec，多一个 operation。本分支从已提交路由树重生成，移除 `POST /api/v1/internal/identity/provision`；`fix/openapi-red` 分支可单独合入 main 恢复绿。
+- **创建时资产行锁**：`createAssetTransferRequest` 与借出 `requireAsset` 均 `FOR UPDATE`，借出/调拨互斥检查串行化；接收门禁保留为最终兜底。
+- **查询索引 140**：`(tenant_id, created_at DESC)`、`(tenant_id, location)`、`(tenant_id, financial_category)`、`(tenant_id, status, created_at DESC)`。
+- **借出弹窗刷新**：每次打开都请求 `/assets`，不再使用过期 `active_loan_id` 缓存。
+
+### 部署与回滚记录
+
+- 首次执行因 `migrate-as-owner.sh` 内部已 `sudo -u postgres`、外层又套 `sudo -u postgres` 失败；失败发生在迁移前，已从备份恢复 r11.12 代码/SQL（SQL 143、DB 147）。
+- 修正脚本后重跑成功：
+  - 数据库备份：`/opt/youfu/backups/r1113-20261129T173016/db.dump`，sha256 `51237f09517206aa45d90cbbebae6b5c87370d63a15ea87bdd450b9803907a4f`；
+  - 迁移 140 应用并登记，账本 148；
+  - 门禁 144/148 + 18/18；
+  - 当前 release 软链已切换。
+- 首次失败备份：`/opt/youfu/backups/r1113-20261129T172932`（保留审计，未用于当前 release）。
+
+### Live 烟测
+
+```text
+health/ready 200
+main asset assets/index-DDNXNAiW.js
+pilot asset assets/index-CSklRkRq.js
+SQL 144 / _migrations 148
+/assets、/assets/loans、/assets/transfer-requests、/assets/stocktakes、/assets/scope-options 未登录均 401
+/pilot/asset-operations、/pilot/asset-stocktakes、/pilot/asset-labels 均 200
+部署后 backend 无新增 error
+```
+
 ## 16. 约束
 
 - `release-manifest.json` / `release-baseline.json` 是可复现发布 artifact，不进入源码库；
