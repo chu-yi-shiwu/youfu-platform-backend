@@ -108,6 +108,11 @@
       "id": "asset.query_indexes",
       "description": "资产列表/盘点范围查询索引齐全（140）",
       "sql": "SELECT count(*) = 4 AS ok FROM pg_indexes WHERE schemaname='public' AND indexname IN ('idx_asset_tenant_created','idx_asset_tenant_location','idx_asset_tenant_category','idx_asset_tenant_status_created')"
+    },
+    {
+      "id": "asset.scan_log_sequence",
+      "description": "扫描流水序列对 youfu_app 有 USAGE（141）",
+      "sql": "SELECT has_sequence_privilege('youfu_app','public.asset_stocktake_scan_log_id_seq','USAGE') AS ok"
     }
   ]
 }

@@ -80,6 +80,7 @@ GET    /assets/by-tag?tag=
 - live 只读烟测：`/assets/stocktakes` 200、`/assets` 200、`/assets/:id/tags` 200；未登录 401。
 - 迁移 136 已在主库应用并登记 `_migrations`；仓库里 128-134 等其他未登记迁移**不属于本 release，未应用**。
   - **2026-11-29 更正**：128–134 已在 r11.12 备份后补应用并登记，详见 `docs/migration-drift-20261129.md`。
+  - **2026-11-29 r11.16 修复**：136 的 `asset_stocktake_scan_log.id bigserial` 序列未授予 `youfu_app` USAGE，真实 PG UAT 写扫描流水时返回 42501；141 已补 `USAGE, SELECT` 并加门禁探针。PGlite 超级用户测试无法发现此类授权缺口。
 
 ## 5.1 r11.12 补强（2026-11-29）
 
