@@ -125,7 +125,7 @@ ENV_FILE=.env PGDATABASE=youfu PILOT_API_BASE=http://127.0.0.1:4001/api/v1 \
 - 只创建 `uat-perm-*` 隔离租户，结束按 tenant_id 清理；
 - 覆盖盘点执行/审批边界、借出/调拨、500 条批扫与流水条数；
 - r11.18 起同时覆盖 `/mobile/stocktakes` 移动端点、`client_scan_id` 幂等、个人/科室/租户级可见性；
-- 发版后额外验证：worker token `ch=mp/h5` 调 `/mobile/stocktakes` 200，调 PC `/assets/stocktakes` 403；H5 `/h5/` 与 `/h5/login` 200；
+- 发版后额外验证：worker token `ch=mp/h5` 调 `/mobile/stocktakes` 200，调 PC `/assets/stocktakes` 403，但 `GET /assets?code=` 必须仍 200（PC 渠道守卫不得截获 assetRouter）；H5 `/h5/` 与 `/h5/login` 200；
 - 任一项 FAIL 即停止发布，先修再发。
 
 ---

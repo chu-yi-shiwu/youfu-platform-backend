@@ -953,6 +953,43 @@ h5 asset assets/index-Ce3ppL7r.js
 | 功能 | 工作台「盘点」入口（`asset.stocktake.execute`）；列表/详情；`wx.scanCode` + 手输；`client_scan_id` 幂等；离线队列 50/批补传 |
 | 状态 | 代码已提交；**未上传微信开发者工具、未审核**，不能算线上已发布 |
 
+## 15.19 r11.18.1：修复 PC 渠道守卫误伤移动资产查询
+
+| 项 | 值 |
+| --- | --- |
+| 后端 commit | `ff76fd8588e28f1b5b90faa7c37c4dc4bf3095ca` |
+| tag | `release-20261130-r11.18.1` |
+| CI | run `46282463986`，success；artifact `15318397730`，890,699 bytes |
+| artifact sha256 | `9ad12bbe16d773c02ba85954af689e740135f4496f001b86628edb6636ec2089` |
+| dist sha256 | `114a0730c959114cb75e82ce2421b04e77dc78564bcbe37289ec3cf5a44ee8f8` |
+| openapi sha256 | `570f7b2962b7f583b8f68ce27c60a3583ce1cd862908c089537d4cd542ec54e6` |
+| release ID | `20261129T161014-ff76fd8588e2` |
+| 当前 release | `/opt/youfu/releases/20261129T161014-ff76fd8588e2` |
+| 迁移 | 无新增；仍 148/152、23/23 |
+
+### 根因
+
+`assetStocktakeRouter` 挂在 `assetRouter` 之前，r11.18 用 `router.use('/assets', requireChannel('pc'))` 做渠道守卫；Express 会对所有进入该 router 的 `/assets` 请求执行这段中间件，包括本 router 没有路由的 `GET /assets?code=`。结果 worker 的 H5/小程序资产扫码查询被 403，虽然移动盘点 `/mobile` 正常。
+
+### 修复
+
+- 删除 router 级 `/assets` 守卫；
+- 对 16 个盘点/标签路由逐条挂 `pcOnly`；
+- 新增回归：worker h5 token `GET /assets?code=` 200，`GET /assets/stocktakes` 403。
+
+### Live
+
+```text
+worker HQ001 channel=h5 登录 200，ch=h5
+GET /assets?code=NO-SUCH-CODE       200
+GET /assets/stocktakes              403 CHANNEL_FORBIDDEN
+GET /mobile/stocktakes              200
+health/ready 200
+门禁 148/148 + 23/23
+```
+
+真实 PG UAT 再次全 PASS（含指定科室、渠道守卫、500 条批扫 319ms）。
+
 ## 16. 约束
 
 - `release-manifest.json` / `release-baseline.json` 是可复现发布 artifact，不进入源码库；
