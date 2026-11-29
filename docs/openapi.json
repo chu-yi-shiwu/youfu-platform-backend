@@ -3186,6 +3186,94 @@
         }
       }
     },
+    "/api/v1/auth/platform-exchange": {
+      "post": {
+        "tags": [
+          "platformExchange"
+        ],
+        "summary": "POST /api/v1/auth/platform-exchange",
+        "description": "平台 IAM token -> 优服家 app token。请求体 platform_access_token；服务端验 RS256/JWKS + iss + aud=youfu-api + exp + kid。",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "HTTP 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "ok/token/user/permissions"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "platform_access_token"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/internal/tenant/provision": {
+      "post": {
+        "tags": [
+          "internalTenantProvision"
+        ],
+        "summary": "POST /api/v1/internal/tenant/provision",
+        "description": "来源：src/routes/internalTenantProvision.ts\n\n服务间鉴权：x-internal-secret = YOUFU_IDENTITY_SECRET。按 tenant_id 幂等开通优服家租户（tenant_registry + 行业模板内容）。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "ok/tenant_id/existing/status"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "新租户已创建",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "ok/tenant_id/existing=false/status=active"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "request_id/tenant_id/name/category"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/public/ai-chat": {
       "post": {
         "tags": [
