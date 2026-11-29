@@ -180,6 +180,18 @@ current=/opt/youfu/releases/20261129T111720-ec3675079c3e
 
 141 是真实 PG UAT 发现的 P0：`asset_stocktake_scan_log.id bigserial` 没有给 `youfu_app` 序列 USAGE，扫描流水插入 42501。已在 `migration-contract` 增加 `asset.scan_log_sequence` 探针，避免同类“表已授权、序列没授权”再次漏过。
 
+2026-11-29 20:25 r11.17：
+
+```text
+repoFiles=146 ledgerEntries=150 aliases=4
+missing=[] unknown=[] aliasProblems=[]
+schema=20/20
+142_asset_stocktake_assignee.sql applied
+current=/opt/youfu/releases/20261129T121757-adb4459bda08
+```
+
+142 新增 `asset_stocktake.assigned_account_id` 与 `asset.stocktake_assignee` 探针；首个实现 commit `b7703f8` 的 CI 被 OpenAPI freshness gate 拦下（spec 行号过期），补 `adb4459` 后通过。
+
 ## 9. 仍未完成
 
 - `scripts/dispatch-energy-callbacks.mjs` 已有，但 ECS 上没有 systemd timer/service，且 `.env` 没有 `ENERGY_PLATFORM_WEBHOOK_URL`。当前能耗工单为 0，outbox 不会积压；一旦能源平台开始建单，回调不会自动投递。接入前必须补 timer + 出站 URL/密钥，并监控 `dead_letter`。

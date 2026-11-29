@@ -826,6 +826,54 @@ SQL 145 / _migrations 149
 
 数据库备份：`/opt/youfu/backups/r1116-20261129T192328/db.dump`。
 
+## 15.16 r11.17：盘点计划指定执行人
+
+| 项 | 值 |
+| --- | --- |
+| 后端 commit | `adb4459bda08907930df33256464cca2d561f1f4` |
+| 分支 | `hotfix/r11.17-stocktake-assignee` |
+| tag | `release-20261129-r11.17` |
+| backend CI | run `46261523301`，success |
+| artifact | `youfu-release-adb4459bda08907930df33256464cca2d561f1f4`，880,262 bytes |
+| artifact zip sha256 | `5652e86271a401ab0e0ed1655ecef571bfb07751dad913439d533e63a94742a8` |
+| 本地构建 dist | 165 文件；sha256 `ccf903b85103087fa4d3787868621949acd4e03ef48d7dfc31a61e42b882d1ff` |
+| release ID | `20261129T121757-adb4459bda08` |
+| 当前 release | `/opt/youfu/releases/20261129T121757-adb4459bda08` |
+| 前端 commit | `37fe7e0`，tag `release-20261129-dashboard-r11` |
+| 主站 PC asset | `assets/index-BDZIBPN3.js` |
+| PC pilot asset | `assets/index-Bgm2rD_f.js` |
+| 后端全量 | 238 文件 / 2740 用例 |
+| 前端全量 | 42 文件 / 287 用例 |
+| 迁移 | `142_asset_stocktake_assignee.sql`，账本 150 |
+| 部署前门禁 | 146/146 迁移 + 20/20 Schema probe PASS |
+
+### 功能
+
+- `asset_stocktake.assigned_account_id`（142），创建时可用 `assigned_username` 指定；
+- 指定后只有该账号或 admin 可扫码/批扫；其他有 `asset.stocktake.execute` 的账号 403；
+- 留空保持原有租户级行为；
+- 列表/详情显示执行人；
+- UAT：其他 worker 403、指定 worker/admin 200，500 条批扫 270ms，流水 500。
+
+### 门禁发现
+
+首个实现 commit `b7703f8` 的 CI 因 `docs/openapi.json` 行号漂移被新 OpenAPI freshness gate 拦下；补 `docs: refresh openapi for stocktake assignee`（`adb4459`）后 CI 通过。门禁按设计工作。
+
+### Live
+
+```text
+health/ready 200
+SQL 146 / _migrations 150
+门禁 146/150 + 20/20
+main asset assets/index-BDZIBPN3.js
+pilot asset assets/index-Bgm2rD_f.js
+/assets* 未登录均 401
+/pilot/asset-operations、/pilot/asset-stocktakes、/pilot/asset-labels 均 200
+部署后 backend 无新增 error
+```
+
+数据库备份：`/opt/youfu/backups/r1117-20261129T202425/db.dump`。
+
 ## 16. 约束
 
 - `release-manifest.json` / `release-baseline.json` 是可复现发布 artifact，不进入源码库；
