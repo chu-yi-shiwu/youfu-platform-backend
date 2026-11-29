@@ -88,6 +88,13 @@ GET    /assets/by-tag?tag=
 
 测试：`assetStocktake.pglite.test.ts` 新增单条修正归零、note 清空/保留；`AssetStocktakePage.test.tsx` 新增责任人列、修正 PATCH、范围选项接线。
 
+## 5.2 已知边界（未在本轮实现）
+
+- 盘点入口仍只有 PC 端；小程序盘点任务、扫码、弱网离线队列未做。现场床边盘点需要后续补移动端。
+- `scan-batch` 单次最多 500 条，但仍是逐条 `processScan`（每条多次 SQL）。UHF 试点前如果单次读标签经常超过 200 条，应先做批量解析/批量 upsert，否则会拖长事务。
+- 盘点写操作仍统一 `asset.manage`；现场执行与审批权限拆分需产品确认后单独做，不能靠前端隐藏按钮。
+- 盘盈未登记标签只记录，不自动建档；需要管理员核对后手工建档/绑定。
+
 ## 6. 后续芯片标签
 
 当前 `asset_tag` 已支持：

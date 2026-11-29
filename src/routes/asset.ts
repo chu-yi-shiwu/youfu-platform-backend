@@ -257,6 +257,8 @@ router.put('/assets/:id', async (req, res, next) => {
   }
 });
 
+// 兼容旧 URL：语义已改为“创建调拨申请”，返回 asset_transfer_request（pending）；
+// 资产位置不在这里修改，审批通过且接收人 receive 后才更新。
 router.post('/assets/:id/transfer', async (req, res, next) => {
   try {
     const auth = res.locals.auth;
