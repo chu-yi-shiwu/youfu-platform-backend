@@ -15,19 +15,19 @@ H5 盘点执行页此前只有手输/USB 扫码枪；微信内置浏览器没有
 - 非微信浏览器直接 fallback 手输/USB，不加载 JSSDK；
 - 扫码结果剥掉 barcode 的 `CODE_128,` 前缀。
 
-`StocktakeDetail` 在微信内显示「扫码」按钮，扫码结果直接走单条扫码/离线队列，与手输同一路径。
+`StocktakeDetail` 在微信内显示「扫码」按钮，扫码结果直接走单条扫码/离线队列，与手输同一路径；`Scan` 资产查询页也复用同一扫码入口，扫到码后自动查询。
 
 ## 3. 发布
 
 | 项 | 值 |
 | --- | --- |
-| 前端 commit | `6491c6c` |
-| tag | `release-20261130-h5-r1` |
-| H5 asset | `assets/index-Cnituxa9.js` |
+| 前端 commit | `39d2027` |
+| tag | `release-20261130-h5-r2` |
+| H5 asset | `assets/index-CDds9tNw.js` |
 | 部署 | `/opt/youfu/h5-dist` |
 | H5 页面 | `/h5/` 200、`/h5/login` 200 |
 | 后端 | r11.18.1，未改 |
-| 前端全量 | 45 文件 / 298 用例 |
+| 前端全量 | 46 文件 / 300 用例 |
 
 ## 4. 测试
 

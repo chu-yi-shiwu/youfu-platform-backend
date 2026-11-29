@@ -1019,6 +1019,19 @@ health/ready 200
 - `h5StocktakePage.test.tsx`：微信内扫码按钮 → 直接提交；
 - 原有在线/离线扫码用例全绿。
 
+## 15.21 H5 资产查询页微信扫码
+
+| 项 | 值 |
+| --- | --- |
+| 前端 commit | `39d2027` |
+| tag | `release-20261130-h5-r2` |
+| H5 asset | `assets/index-CDds9tNw.js` |
+| 部署 | `/opt/youfu/h5-dist`；`/h5/`、`/h5/login` 200 |
+| 前端全量 | 46 文件 / 300 用例 |
+| 后端 | r11.18.1，未改 |
+
+`/h5/scan` 在微信内显示「扫码」，扫到码后自动查询资产/工单；非微信仍手输/USB。与盘点页共用 `h5/wxJssdk.ts`，不重复 `wx.config`。测试 `h5ScanPage.test.tsx` 覆盖扫码自动查询与非微信回退。
+
 ## 16. 约束
 
 - `release-manifest.json` / `release-baseline.json` 是可复现发布 artifact，不进入源码库；
