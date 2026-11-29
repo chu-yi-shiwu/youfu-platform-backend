@@ -65,7 +65,7 @@ curl -s "http://127.0.0.1:4001/api/v1/wechat/jssdk-config?url=https%3A%2F%2Fyouf
 
 | 项 | 状态 |
 | --- | --- |
-| H5 扫码代码 | 已上线（h5 r2，asset `index-CDds9tNw.js`） |
+| H5 扫码代码 | 已上线（h5 r3，asset `index-CTZdbm9j.js`；503 时按钮自动隐藏） |
 | 公众号 JSSDK 凭证 | **未配置** |
 | H5 微信内相机 | 不可用，回退手输/USB |
 | 小程序相机扫码 | 5.10.5 开发版已上传，待设体验版 |

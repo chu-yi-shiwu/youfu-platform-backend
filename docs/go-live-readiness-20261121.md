@@ -8,7 +8,7 @@
 | 后端 CI | run `46288618358`，success；artifact `15320567690` |
 | 主站前端 | 已部署，index asset `assets/index-BF2evXf8.js`；commit `ade3bdc` |
 | PC pilot 前端 | 已部署，index asset `assets/index-R_oa0lVr.js` |
-| H5 | 已部署，index asset `assets/index-CDds9tNw.js`；commit `39d2027`（tag `release-20261130-h5-r2`）；worker/admin 双契约；`channel=h5`；微信内扫码代码已上线，但生产缺公众号 JSSDK 凭证，当前回退手输/USB |
+| H5 | 已部署，index asset `assets/index-CTZdbm9j.js`；commit `9818094`（tag `release-20261130-h5-r3`）；worker/admin 双契约；`channel=h5`；微信内扫码代码已上线，但生产缺公众号 JSSDK 凭证，按钮自动隐藏并回退手输/USB |
 | pilot 小程序 | 5.9.35 开发版；manifest digest `da6a309a0572...`；44 / 44；移动盘点未更新 |
 | 主站小程序 | 5.10.5 **开发版已上传**（2026-11-30 00:35；commit `d4e08b2`，tag `release-20261130-mp-5.10.5`，manifest digest `b20fe29dde63...`，78 / 78）；含移动盘点列表/扫码/离线补传；预览码 `C:\Users\Administrator\Documents\youfu-mp-5.10.5-preview.png`；**待管理员设为体验版，未提交审核** |
 | live 边界烟测 | uat 租户 PASS，测后清理；真实租户只读复核 PASS |

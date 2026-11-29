@@ -1071,6 +1071,31 @@ health/ready 200
 
 启用步骤见 `docs/h5-jssdk-credentials-20261130.md`。
 
+## 15.23 H5 扫码能力探测
+
+| 项 | 值 |
+| --- | --- |
+| 前端 commit | `9818094` |
+| tag | `release-20261130-h5-r3` |
+| H5 asset | `assets/index-CTZdbm9j.js` |
+| 部署 | `/opt/youfu/h5-dist`；`/h5/`、`/h5/login` 200 |
+| 前端全量 | 46 文件 / 301 用例 |
+| 后端 | r11.18.3，未改 |
+
+### 行为
+
+- 微信内先探测 `/wechat/jssdk-config`；
+- 200：显示「扫码」，`wx.config` 预热，点按直接扫码；
+- 503（当前生产）：隐藏扫码按钮，提示“微信相机扫码未启用（缺公众号 JSSDK 凭证），请手输或使用 USB 扫码枪”；
+- 不再提供点了必失败的动作；
+- 非微信浏览器不探测、不加载 JSSDK。
+
+### 测试
+
+- `h5ScanPage.test.tsx`：503 时按钮隐藏、提示可见；
+- `h5StocktakePage.test.tsx`：JSSDK ready 后扫码按钮出现并提交；
+- 全量 46/301 通过。
+
 ## 16. 约束
 
 - `release-manifest.json` / `release-baseline.json` 是可复现发布 artifact，不进入源码库；
