@@ -485,6 +485,31 @@ live 复核（2026-11-23）：
 - `/pilot/api/v1/stats/workbench` 经主域名返回 200（total=6、timeout=1），证明 5.9.35 正式链路已接回主后端；
 - 后端 scheduler 启动无报错。
 
+## 15.8 r11.9：固定资产盘点 + 标签生命周期
+
+| 项 | 值 |
+| --- | --- |
+| 后端 commit | `c4418208f3603e00e312d8d48197eb6358347266` |
+| tag | `release-20261129-r11.9` |
+| backend CI | run `46234816932`，success |
+| artifact | `youfu-release-c4418208f3603e00e312d8d48197eb6358347266`，664,244 bytes |
+| artifact zip sha256 | `f2122c609dd5917e332e157bc3aa49fbb66fb27af493f8fdfa596f6dcfeaa724` |
+| 本地构建 dist | 160 文件；sha256 `2db6816c9b4f069253e33c898ff995635f9987823672f870a6aa11f74d2f1442` |
+| release ID | `20261129T064421-c4418208f360` |
+| 服务器 current | `/opt/youfu/releases/20261129T064421-c4418208f360` |
+| 前端 commit | `18ef49f`，tag `release-20261129-dashboard-r5` |
+| 主站 PC asset | `assets/index-D2z8a_e0.js` |
+| PC pilot asset | `assets/index-NCpXnuwi.js` |
+| 后端全量 | 235 文件 / 2714 用例 |
+| 前端全量 | 39 文件 / 276 用例 |
+
+r11.9 增补：
+- 固定资产盘点：计划、基线快照、扫码/编号录入、盘盈/盘亏/位置/状态/责任人不符、提交、maker-checker 审批、CSV 导出；
+- 标签生命周期 `asset_tag`：二维码/NFC/UHF/BLE 绑定/解绑/主标签/按标签查资产；
+- 资产详情新增「标签」页签，资产页新增「资产盘点」入口；
+- 迁移 `136_asset_stocktake.sql` 已应用并登记；仓库内 128-134 等未登记迁移不属于本 release，未应用；
+- live 只读复核：`/assets/stocktakes` 200、`/assets` 200、`/assets/:id/tags` 200；未登录 401。
+
 ## 16. 约束
 
 - `release-manifest.json` / `release-baseline.json` 是可复现发布 artifact，不进入源码库；
