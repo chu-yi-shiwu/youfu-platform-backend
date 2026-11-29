@@ -874,6 +874,70 @@ pilot asset assets/index-Bgm2rD_f.js
 
 数据库备份：`/opt/youfu/backups/r1117-20261129T202425/db.dump`。
 
+## 15.17 r11.18：移动盘点渠道架构
+
+| 项 | 值 |
+| --- | --- |
+| 后端 commit | `e357b0f59b1be4dfaa19821ee22dd3ff8ab457b8` |
+| 分支 | `hotfix/r11.18-mobile-stocktake` |
+| tag | `release-20261129-r11.18` |
+| backend CI | run `46280571888`，success |
+| artifact | `youfu-release-e357b0f59b1be4dfaa19821ee22dd3ff8ab457b8`，890,638 bytes |
+| artifact zip sha256 | `1059f26e6cefaf7c2d87b5a2dfa6c57062448c898795e629e6539975b25c8163` |
+| 本地构建 dist | 168 文件；sha256 `44c0c28dc3fa860e684346ef34e45f32c7d68a0c12258d6972c78403112027cf` |
+| release ID | `20261129T155003-e357b0f59b1b` |
+| 当前 release | `/opt/youfu/releases/20261129T155003-e357b0f59b1b` |
+| 前端 commit | `ade3bdc`，tag `release-20261129-dashboard-r12` |
+| 主站 PC asset | `assets/index-BF2evXf8.js` |
+| PC pilot asset | `assets/index-R_oa0lVr.js` |
+| H5 asset | `assets/index-Ce3ppL7r.js` |
+| 后端全量 | 239 文件 / 2752 用例 |
+| 前端全量 | 44 文件 / 295 用例 |
+| 迁移 | 143 移动盘点架构、144 账号手机号回填；账本 152 |
+| 部署前门禁 | 148/148 迁移 + 23/23 Schema probe PASS |
+
+### 功能
+
+- 渠道矩阵 `pc/mp/h5`：worker 只允许 `mp/h5`，operator 只允许 `pc`；JWT `ch`；PC 管理面与移动执行面接口级守卫；
+- 共享盘点领域服务：PC 与移动端共用 `processScan`/差异判定/盘盈/流水；
+- `/mobile/stocktakes`：列表、详情、分页明细、单扫、批扫；
+- 可见性：`admin > assigned_account_id > assigned_department_id > 租户级`；
+- `client_scan_id` 幂等：重复扫码 `duplicate=true`，不重复写流水/计数；
+- H5 盘点列表/执行/离线队列（localStorage，50/批，联网补传）；
+- PC 盘点创建支持指定执行科室；账号页支持搜索/角色筛选/总数/worker 渠道提示；
+- `POST /accounts` 持久化 `phone`；144 回填 15 个 worker 账号。
+
+### 真实 PG UAT
+
+```text
+worker 移动扫码 200/200
+worker 修正/审批 403/403
+admin2 审批位置写回 200/200
+指定执行人：其他 worker 403，指定 worker/admin 200
+client_scan_id 重试 duplicate=true
+移动可见性：指定执行人只出现在本人列表
+500 条移动批扫 200，流水 500，315ms
+UAT 租户清理 PASS
+```
+
+真实租户 `zixing-hospital`：HQ001 + CSV 初始密码，`channel=h5` 登录 200，token `ch=h5`，`/mobile/stocktakes` 200；同一 token 调 PC `/assets/stocktakes` 403 `CHANNEL_FORBIDDEN`。
+
+### Live
+
+```text
+health/ready 200
+SQL 148 / _migrations 152
+门禁 148/148 + 23/23
+main asset assets/index-BF2evXf8.js
+pilot asset assets/index-R_oa0lVr.js
+h5 asset assets/index-Ce3ppL7r.js
+/assets* 与 /mobile/stocktakes 未登录均 401
+/pilot/asset-operations、/pilot/asset-stocktakes、/pilot/asset-labels 均 200
+/h5/ 与 /h5/login 均 200
+```
+
+数据库备份：`/opt/youfu/backups/r1118-20261129T235525/db.dump`；迁移前备份 `/opt/youfu/backups/pre-r1118-20261129T234306.dump`。
+
 ## 16. 约束
 
 - `release-manifest.json` / `release-baseline.json` 是可复现发布 artifact，不进入源码库；

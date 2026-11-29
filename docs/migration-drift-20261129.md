@@ -192,6 +192,19 @@ current=/opt/youfu/releases/20261129T121757-adb4459bda08
 
 142 新增 `asset_stocktake.assigned_account_id` 与 `asset.stocktake_assignee` 探针；首个实现 commit `b7703f8` 的 CI 被 OpenAPI freshness gate 拦下（spec 行号过期），补 `adb4459` 后通过。
 
+2026-11-29 23:55 r11.18：
+
+```text
+repoFiles=148 ledgerEntries=152 aliases=4
+missing=[] unknown=[] aliasProblems=[]
+schema=23/23
+143_mobile_stocktake_architecture.sql applied
+144_account_phone_backfill.sql applied (UPDATE 15)
+current=/opt/youfu/releases/20261129T155003-e357b0f59b1b
+```
+
+143 新增 `asset_stocktake.assigned_department_id`、`asset_stocktake_scan_log.client_scan_id/channel`、唯一幂等索引；144 回填 `zixing-hospital` 15 个 worker 账号的 `account_user.phone`。首次 CI `46279908264` 被 release gate 拦下（144 缺幂等写法、143 多列 `ALTER` 导致列契约扫描漏 `channel`），拆列 + DO 块后 commit `e357b0f` 通过。
+
 ## 9. 仍未完成
 
 - `scripts/dispatch-energy-callbacks.mjs` 已有，但 ECS 上没有 systemd timer/service，且 `.env` 没有 `ENERGY_PLATFORM_WEBHOOK_URL`。当前能耗工单为 0，outbox 不会积压；一旦能源平台开始建单，回调不会自动投递。接入前必须补 timer + 出站 URL/密钥，并监控 `dead_letter`。
