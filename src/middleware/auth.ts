@@ -36,6 +36,16 @@ declare module 'express-serve-static-core' {
 
 export let AUTH_MODE: 'dev' | 'prod' = 'prod';
 
+export function resolveJwtSecret(): string | null {
+  const secret = process.env.JWT_SECRET;
+  if (secret) return secret;
+  if (AUTH_MODE === 'dev') {
+    console.warn('[auth] JWT_SECRET 未配置，dev 模式使用不安全默认密钥（仅本地调试，生产请设置）');
+    return 'dev-only-insecure-secret';
+  }
+  return null;
+}
+
 // 默认租户（与种子数据对齐）。集中一处，避免 't-verification' 字面量散落多处（C-1）。
 export const DEFAULT_TENANT_ID = 't-verification';
 
@@ -80,6 +90,7 @@ refreshAuthMode();
 const PUBLIC_POST_PATHS = new Set([
   '/v1/auth/login',
   '/v1/auth/wx-login',
+  '/v1/auth/platform-exchange',
   // 平台管理员登录：routes/platform.ts:45 注册。原先靠下面的「endsWith('/auth/login')」后缀
   // 分支兜住，白名单化后（2026-10-26 第三个 commit）改由本集合承担。
   //

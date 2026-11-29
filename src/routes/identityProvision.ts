@@ -19,6 +19,8 @@ const Body = z.object({
   identity_type: z.string().max(32).optional(),
   worker_required: z.boolean().default(false),
   worker_ref: z.string().min(1).max(64).optional(),
+  energy_user_id: z.string().min(1).max(64),
+  energy_tenant_id: z.string().min(1).max(64),
   idempotency_key: z.string().min(1).max(128),
 }).strict();
 
@@ -51,7 +53,8 @@ router.post('/internal/identity/provision', async (req: any, res: any, next: any
       }
 
       const existing = await client.query(
-        `select external_user_id, worker_ref, tenant_id
+        `select external_user_id, worker_ref, tenant_id,
+                energy_user_id, energy_tenant_id
            from identity_provision
           where idempotency_key = $1`,
         [body.idempotency_key],
@@ -59,6 +62,22 @@ router.post('/internal/identity/provision', async (req: any, res: any, next: any
       if (existing.rows[0]) {
         if (existing.rows[0].tenant_id !== body.tenant_id) {
           throw new AppError('IDEMPOTENCY_CONFLICT', 'idempotency key belongs to another tenant', 409);
+        }
+        if (
+          (existing.rows[0].energy_user_id && existing.rows[0].energy_user_id !== body.energy_user_id)
+          || (existing.rows[0].energy_tenant_id && existing.rows[0].energy_tenant_id !== body.energy_tenant_id)
+        ) {
+          throw new AppError('IDEMPOTENCY_CONFLICT', 'idempotency key belongs to another platform identity', 409);
+        }
+        if (!existing.rows[0].energy_user_id || !existing.rows[0].energy_tenant_id) {
+          await client.query(
+            `update identity_provision
+                set energy_user_id = $2,
+                    energy_tenant_id = $3,
+                    updated_at = now()
+              where idempotency_key = $1`,
+            [body.idempotency_key, body.energy_user_id, body.energy_tenant_id],
+          );
         }
         return {
           external_user_id: existing.rows[0].external_user_id,
@@ -157,14 +176,18 @@ router.post('/internal/identity/provision', async (req: any, res: any, next: any
       try {
         await client.query(
           `insert into identity_provision
-             (idempotency_key, tenant_id, external_user_id, worker_ref, request_id)
-           values ($1, $2, $3, $4, $5)`,
-          [body.idempotency_key, body.tenant_id, account.id, workerRef, body.request_id],
+             (idempotency_key, tenant_id, external_user_id, worker_ref, request_id,
+              energy_user_id, energy_tenant_id)
+           values ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            body.idempotency_key, body.tenant_id, account.id, workerRef, body.request_id,
+            body.energy_user_id, body.energy_tenant_id,
+          ],
         );
       } catch (e: any) {
         if (e?.code === '23505') {
           const raced = (await client.query(
-            `select external_user_id, worker_ref, tenant_id
+            `select external_user_id, worker_ref, tenant_id, energy_user_id, energy_tenant_id
                from identity_provision
               where idempotency_key = $1`,
             [body.idempotency_key],

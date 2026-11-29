@@ -86,6 +86,8 @@ const validBody = {
   identity_type: 'collector',
   worker_required: true,
   worker_ref: 'W-1',
+  energy_user_id: 'U-ENERGY-1',
+  energy_tenant_id: 't-energy-1',
   idempotency_key: 'IR-TEST',
 };
 

@@ -60,6 +60,7 @@ import energyWorkOrdersRouter from './routes/energyWorkOrders.js';// P2-B2: 能�
 import energySettlementsRouter from './routes/energySettlements.js';// P2-C4: 能源 payer 确认结算
 import internalCapabilitiesRouter from './routes/internalCapabilities.js';// P2-C6: 能源聚合优服家能力清单
 import identityProvisionRouter from './routes/identityProvision.js';// P1: 能源平台 -> 优服家 app-local profile
+import platformExchangeRouter from './routes/platformExchange.js';// P1: 平台 IAM token -> 优服家 app token
 import identityAssertionRouter from './routes/identityAssertion.js';// P1: 优服家→能源身份断言
 import platformRouter from './routes/platform.js';// 城市级平台层（E_min）
 import templateMarketRouter from './routes/templateMarket.js';// E2 模板市场（官方模板库/应用/效果）
@@ -209,6 +210,7 @@ app.use('/api/v1', energyWorkOrdersRouter);
 app.use('/api/v1', energySettlementsRouter);
 app.use('/api/v1', internalCapabilitiesRouter);
 app.use('/api/v1', identityProvisionRouter);
+app.use('/api/v1', platformExchangeRouter);
 // L3 对话管家（免登录，挂 auth 之前；org 白名单 + 限流 + I4/LLM 双开关 + consent 硬拒）
 app.use('/api/v1', publicAiChatRouter);
 // ③ 微信 JSSDK 签名端点（免登录，挂 auth 之前；供 H5 在微信内录音前注入 wx.config）
