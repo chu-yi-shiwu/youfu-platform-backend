@@ -251,6 +251,28 @@ describe('asset stocktake + tag lifecycle', () => {
     expect(a2.rows[0].status).toBe('disabled');
   });
 
+  it('RFID 批量导入：重复 EPC 只保留一条盘盈，正常资产按编号命中', async () => {
+    const created = await req('POST', '/assets/stocktakes', {
+      name: 'ICU RFID 批扫',
+      scope: { type: 'department', value: 'ICU' },
+    });
+    const planId = created.json.item.id;
+    await req('POST', `/assets/stocktakes/${planId}/start`);
+    const batch = await req('POST', `/assets/stocktakes/${planId}/scan-batch`, {
+      scan_method: 'uhf',
+      items: [
+        { epc: 'EPC-BATCH-1' },
+        { code: 'AST-ASSET-A1' },
+        { epc: 'EPC-BATCH-1' },
+      ],
+    });
+    expect(batch.status).toBe(200);
+    expect(batch.json.results).toHaveLength(3);
+    expect(batch.json.stats.surplus).toBe(1); // 重复 EPC 不重复计数
+    expect(batch.json.stats.normal).toBe(1);
+    expect(batch.json.stats.pending).toBe(1); // A2 未扫
+  });
+
   it('UHF 标签绑定→按标签查资产→解绑', async () => {
     const bound = await req('POST', `/assets/${A1}/tags`, {
       tag_type: 'uhf', tag_value: 'EPC-A1', epc: 'EPC-A1', is_primary: true,

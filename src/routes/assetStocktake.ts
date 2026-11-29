@@ -143,6 +143,132 @@ function diffResult(expected: { location?: string | null; status?: string | null
   };
 }
 
+type ScanInput = z.infer<typeof scanSchema>;
+
+/**
+ * 单条扫码的唯一实现。单扫与 RFID 批扫都走这里，保证：
+ * - 同一资产重复扫只更新同一条明细；
+ * - 未知标签/范围外资产记盘盈；
+ * - 位置/状态/责任人差异用同一 diffResult；
+ * - 原始扫描流水都落 asset_stocktake_scan_log。
+ */
+async function processScan(
+  client: PoolClient,
+  tenantId: string,
+  plan: { id: string; status: string },
+  b: ScanInput,
+  actor: string,
+): Promise<{ kind: 'asset' | 'surplus'; item: any }> {
+  if (plan.status !== 'running') throw new AppError('CONFLICT', '盘点未在进行中', 409);
+
+  const tagValue = b.epc || b.tag_value || b.code || null;
+  const scanMethod = b.scan_method || (b.epc ? 'uhf' : b.tag_value ? 'nfc' : b.asset_id ? 'manual' : 'qr');
+  let asset: any = null;
+
+  if (b.asset_id) {
+    const r = await client.query(`SELECT * FROM asset WHERE id=$1 AND tenant_id=$2`, [b.asset_id, tenantId]);
+    asset = r.rows[0] ?? null;
+  } else if (tagValue) {
+    const r = await client.query(
+      `SELECT a.* FROM asset_tag t
+         JOIN asset a ON a.id=t.asset_id AND a.tenant_id=t.tenant_id
+        WHERE t.tenant_id=$1 AND t.status='active'
+          AND (t.tag_value=$2 OR (t.epc IS NOT NULL AND t.epc=$2))
+        ORDER BY t.is_primary DESC LIMIT 1`,
+      [tenantId, tagValue],
+    );
+    asset = r.rows[0] ?? null;
+    if (!asset) {
+      const a = await client.query(
+        `SELECT * FROM asset
+          WHERE tenant_id=$1
+            AND (qr_code=$2 OR asset_no=$2 OR sno=$2 OR asset_no=regexp_replace($2,'^AST-',''))
+          LIMIT 1`,
+        [tenantId, tagValue],
+      );
+      asset = a.rows[0] ?? null;
+    }
+  }
+
+  if (!asset) {
+    const surplusTag = tagValue || b.asset_id || 'unknown';
+    const find = await client.query(
+      `SELECT * FROM asset_stocktake_item
+        WHERE tenant_id=$1 AND stocktake_id=$2 AND asset_id IS NULL AND surplus_tag=$3`,
+      [tenantId, plan.id, surplusTag],
+    );
+    let item: any;
+    if (find.rowCount) {
+      const r = await client.query(
+        `UPDATE asset_stocktake_item
+            SET result='surplus', scan_method=$3, scanned_at=now(), scanned_by=$4,
+                actual_location=COALESCE($5, actual_location),
+                actual_status=COALESCE($6, actual_status),
+                actual_responsible=COALESCE($7, actual_responsible),
+                note=COALESCE($8, note), updated_at=now()
+          WHERE id=$1 AND tenant_id=$2 RETURNING *`,
+        [find.rows[0].id, tenantId, scanMethod, actor, b.location ?? null, b.status ?? null,
+          b.responsible_user ?? null, b.note ?? null],
+      );
+      item = r.rows[0];
+    } else {
+      const r = await client.query(
+        `INSERT INTO asset_stocktake_item
+           (tenant_id, stocktake_id, asset_id, asset_name, actual_location, actual_status,
+            actual_responsible, scan_method, scanned_at, scanned_by, result, surplus_tag, note)
+         VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,now(),$8,'surplus',$9,$10) RETURNING *`,
+        [tenantId, plan.id, '未登记标签', b.location ?? null, b.status ?? null, b.responsible_user ?? null,
+          scanMethod, actor, surplusTag, b.note ?? '扫描到未登记标签'],
+      );
+      item = r.rows[0];
+    }
+    await logScan(client, tenantId, plan.id, null, surplusTag, scanMethod, actor, b);
+    return { kind: 'surplus', item };
+  }
+
+  let itemR = await client.query(
+    `SELECT * FROM asset_stocktake_item WHERE tenant_id=$1 AND stocktake_id=$2 AND asset_id=$3`,
+    [tenantId, plan.id, asset.id],
+  );
+  if (itemR.rowCount === 0) {
+    // 扫到本次范围外的已登记资产：记盘盈/跨范围，不静默忽略。
+    const r = await client.query(
+      `INSERT INTO asset_stocktake_item
+         (tenant_id, stocktake_id, asset_id, asset_no, asset_name,
+          expected_location, expected_department, expected_status, expected_responsible,
+          actual_location, actual_status, actual_responsible, scan_method, scanned_at, scanned_by,
+          result, surplus_tag, note)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,now(),$14,'surplus',$15,$16) RETURNING *`,
+      [tenantId, plan.id, asset.id, asset.asset_no, asset.name, asset.location, asset.department,
+        asset.status, asset.responsible_user, b.location ?? asset.location, b.status ?? asset.status,
+        b.responsible_user ?? asset.responsible_user, scanMethod, actor, tagValue,
+        b.note ?? '扫描到本次范围外资产'],
+    );
+    itemR = { rows: [r.rows[0]], rowCount: 1 } as any;
+  } else {
+    const item = itemR.rows[0];
+    const actualLocation = b.location ?? item.expected_location ?? asset.location ?? null;
+    const actualStatus = b.status ?? item.expected_status ?? asset.status ?? null;
+    const actualResponsible = b.responsible_user ?? item.expected_responsible ?? asset.responsible_user ?? null;
+    const diff = diffResult(
+      { location: item.expected_location, status: item.expected_status, responsible: item.expected_responsible },
+      { location: actualLocation, status: actualStatus, responsible: actualResponsible },
+    );
+    const r = await client.query(
+      `UPDATE asset_stocktake_item
+          SET actual_location=$3, actual_status=$4, actual_responsible=$5,
+              scan_method=$6, scanned_at=now(), scanned_by=$7, result=$8,
+              note=COALESCE($9, note), updated_at=now()
+        WHERE id=$1 AND tenant_id=$2 RETURNING *`,
+      [item.id, tenantId, actualLocation, actualStatus, actualResponsible, scanMethod,
+        actor, diff.result, b.note ?? diff.note],
+    );
+    itemR = { rows: [r.rows[0]], rowCount: 1 } as any;
+  }
+  await logScan(client, tenantId, plan.id, asset.id, tagValue, scanMethod, actor, b);
+  return { kind: itemR.rows[0].result === 'surplus' ? 'surplus' : 'asset', item: itemR.rows[0] };
+}
+
 router.get('/assets/stocktakes', async (req, res, next) => {
   try {
     const tenantId = res.locals.auth.tenantId;
@@ -262,116 +388,33 @@ router.post('/assets/stocktakes/:id/scan', async (req, res, next) => {
     const out = await withTenantClient(tenantId, async (client) => {
       await requirePermission(auth, client, 'asset.manage');
       const plan = await getPlan(client, tenantId, req.params.id, true);
-      if (plan.status !== 'running') throw new AppError('CONFLICT', '盘点未在进行中', 409);
-
-      const tagValue = b.epc || b.tag_value || b.code || null;
-      const scanMethod = b.scan_method || (b.epc ? 'uhf' : b.tag_value ? 'nfc' : b.asset_id ? 'manual' : 'qr');
-      let asset: any = null;
-
-      if (b.asset_id) {
-        const r = await client.query(`SELECT * FROM asset WHERE id=$1 AND tenant_id=$2`, [b.asset_id, tenantId]);
-        asset = r.rows[0] ?? null;
-      } else if (tagValue) {
-        const r = await client.query(
-          `SELECT a.* FROM asset_tag t
-             JOIN asset a ON a.id=t.asset_id AND a.tenant_id=t.tenant_id
-            WHERE t.tenant_id=$1 AND t.status='active'
-              AND (t.tag_value=$2 OR (t.epc IS NOT NULL AND t.epc=$2))
-            ORDER BY t.is_primary DESC LIMIT 1`,
-          [tenantId, tagValue],
-        );
-        asset = r.rows[0] ?? null;
-        if (!asset) {
-          const a = await client.query(
-            `SELECT * FROM asset
-              WHERE tenant_id=$1
-                AND (qr_code=$2 OR asset_no=$2 OR sno=$2 OR asset_no=regexp_replace($2,'^AST-',''))
-              LIMIT 1`,
-            [tenantId, tagValue],
-          );
-          asset = a.rows[0] ?? null;
-        }
-      }
-
-      if (!asset) {
-        const surplusTag = tagValue || b.asset_id || 'unknown';
-        const find = await client.query(
-          `SELECT * FROM asset_stocktake_item
-            WHERE tenant_id=$1 AND stocktake_id=$2 AND asset_id IS NULL AND surplus_tag=$3`,
-          [tenantId, plan.id, surplusTag],
-        );
-        let item: any;
-        if (find.rowCount) {
-          const r = await client.query(
-            `UPDATE asset_stocktake_item
-                SET result='surplus', scan_method=$3, scanned_at=now(), scanned_by=$4,
-                    actual_location=COALESCE($5, actual_location),
-                    actual_status=COALESCE($6, actual_status),
-                    actual_responsible=COALESCE($7, actual_responsible),
-                    note=COALESCE($8, note), updated_at=now()
-              WHERE id=$1 AND tenant_id=$2 RETURNING *`,
-            [find.rows[0].id, tenantId, scanMethod, actorOf(auth), b.location ?? null, b.status ?? null,
-              b.responsible_user ?? null, b.note ?? null],
-          );
-          item = r.rows[0];
-        } else {
-          const r = await client.query(
-            `INSERT INTO asset_stocktake_item
-               (tenant_id, stocktake_id, asset_id, asset_name, actual_location, actual_status,
-                actual_responsible, scan_method, scanned_at, scanned_by, result, surplus_tag, note)
-             VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,now(),$8,'surplus',$9,$10) RETURNING *`,
-            [tenantId, plan.id, '未登记标签', b.location ?? null, b.status ?? null, b.responsible_user ?? null,
-              scanMethod, actorOf(auth), surplusTag, b.note ?? '扫描到未登记标签'],
-          );
-          item = r.rows[0];
-        }
-        await logScan(client, tenantId, plan.id, null, surplusTag, scanMethod, actorOf(auth), b);
-        const stats = await statsFor(client, tenantId, plan.id);
-        return { kind: 'surplus', item, stats };
-      }
-
-      let itemR = await client.query(
-        `SELECT * FROM asset_stocktake_item WHERE tenant_id=$1 AND stocktake_id=$2 AND asset_id=$3`,
-        [tenantId, plan.id, asset.id],
-      );
-      if (itemR.rowCount === 0) {
-        // 扫到本次范围外的已登记资产：记盘盈/跨范围，不静默忽略。
-        const r = await client.query(
-          `INSERT INTO asset_stocktake_item
-             (tenant_id, stocktake_id, asset_id, asset_no, asset_name,
-              expected_location, expected_department, expected_status, expected_responsible,
-              actual_location, actual_status, actual_responsible, scan_method, scanned_at, scanned_by,
-              result, surplus_tag, note)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,now(),$14,'surplus',$15,$16) RETURNING *`,
-          [tenantId, plan.id, asset.id, asset.asset_no, asset.name, asset.location, asset.department,
-            asset.status, asset.responsible_user, b.location ?? asset.location, b.status ?? asset.status,
-            b.responsible_user ?? asset.responsible_user, scanMethod, actorOf(auth), tagValue,
-            b.note ?? '扫描到本次范围外资产'],
-        );
-        itemR = { rows: [r.rows[0]], rowCount: 1 } as any;
-      } else {
-        const item = itemR.rows[0];
-        const actualLocation = b.location ?? item.expected_location ?? asset.location ?? null;
-        const actualStatus = b.status ?? item.expected_status ?? asset.status ?? null;
-        const actualResponsible = b.responsible_user ?? item.expected_responsible ?? asset.responsible_user ?? null;
-        const diff = diffResult(
-          { location: item.expected_location, status: item.expected_status, responsible: item.expected_responsible },
-          { location: actualLocation, status: actualStatus, responsible: actualResponsible },
-        );
-        const r = await client.query(
-          `UPDATE asset_stocktake_item
-              SET actual_location=$3, actual_status=$4, actual_responsible=$5,
-                  scan_method=$6, scanned_at=now(), scanned_by=$7, result=$8,
-                  note=COALESCE($9, note), updated_at=now()
-            WHERE id=$1 AND tenant_id=$2 RETURNING *`,
-          [item.id, tenantId, actualLocation, actualStatus, actualResponsible, scanMethod,
-            actorOf(auth), diff.result, b.note ?? diff.note],
-        );
-        itemR = { rows: [r.rows[0]], rowCount: 1 } as any;
-      }
-      await logScan(client, tenantId, plan.id, asset.id, tagValue, scanMethod, actorOf(auth), b);
+      const result = await processScan(client, tenantId, plan, b, actorOf(auth));
       const stats = await statsFor(client, tenantId, plan.id);
-      return { kind: itemR.rows[0].result === 'surplus' ? 'surplus' : 'asset', item: itemR.rows[0], stats };
+      return { ...result, stats };
+    });
+    return res.json({ ok: true, code: 0, ...out });
+  } catch (e) { next(e); }
+});
+
+// RFID/UHF 手持机一次读多枚标签后批量回传；每枚都走 processScan，重复 EPC 只更新同一条明细。
+router.post('/assets/stocktakes/:id/scan-batch', async (req, res, next) => {
+  try {
+    const auth = res.locals.auth;
+    const tenantId = auth.tenantId;
+    const b = z.object({
+      items: z.array(scanSchema).min(1).max(500),
+      scan_method: z.enum(SCAN_METHODS).optional(),
+    }).parse(req.body);
+    const out = await withTenantClient(tenantId, async (client) => {
+      await requirePermission(auth, client, 'asset.manage');
+      const plan = await getPlan(client, tenantId, req.params.id, true);
+      const results: Array<{ kind: 'asset' | 'surplus'; item: any }> = [];
+      for (const raw of b.items) {
+        const input = { ...raw, scan_method: raw.scan_method ?? b.scan_method };
+        results.push(await processScan(client, tenantId, plan, input, actorOf(auth)));
+      }
+      const stats = await statsFor(client, tenantId, plan.id);
+      return { results, stats };
     });
     return res.json({ ok: true, code: 0, ...out });
   } catch (e) { next(e); }
