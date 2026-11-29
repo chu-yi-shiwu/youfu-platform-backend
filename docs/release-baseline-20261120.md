@@ -756,6 +756,76 @@ SQL 144 / _migrations 148
 
 数据库备份：`/opt/youfu/backups/r1115-20261129T185947/db.dump`。
 
+## 15.15 r11.16：盘点流水序列授权修复 + 真实 PG UAT
+
+| 项 | 值 |
+| --- | --- |
+| 后端 commit | `ec3675079c3ef75c9670b05bb907637eb4f70a1a` |
+| 分支 | `hotfix/r11.16-scan-seq-grant` |
+| tag | `release-20261129-r11.16` |
+| backend CI | run `46256458390`，success |
+| artifact | `youfu-release-ec3675079c3ef75c9670b05bb907637eb4f70a1a`，879,100 bytes |
+| artifact zip sha256 | `5e397cb7ecc122e6d58aac0ee612d7406e89d6b07d3b6d13eb626e10d6242631` |
+| 本地构建 dist | 165 文件；sha256 `9692bfeb4a024866da384c937acdf98f758e3c33eb10c592508a5e1c0938d211` |
+| release ID | `20261129T111720-ec3675079c3e` |
+| 当前 release | `/opt/youfu/releases/20261129T111720-ec3675079c3e` |
+| 前端 | 不变：`4312bec`，tag `release-20261129-dashboard-r10` |
+| 主站 PC asset | `assets/index-z4KBT6zs.js` |
+| PC pilot asset | `assets/index-gDOplrAN.js` |
+| 后端全量 | 238 文件 / 2739 用例 |
+| 前端全量 | 42 文件 / 287 用例（不变） |
+| 迁移 | `141_asset_stocktake_sequence_grants.sql` |
+| 部署前门禁 | 145/145 迁移 + 19/19 Schema probe PASS |
+
+### P0 根因与修复
+
+真实 PG UAT 发现：`asset_stocktake_scan_log.id` 是 `bigserial`，136 只 GRANT 了表权限，
+没有给 `youfu_app` 序列 `USAGE`。任何角色写扫描流水都会 PostgreSQL `42501`，API 映射为 403。
+PGlite 以超级用户运行，无法发现。
+
+141：
+
+```sql
+GRANT USAGE, SELECT ON SEQUENCE public.asset_stocktake_scan_log_id_seq TO youfu_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO youfu_app;
+```
+
+- 主库备份：`/opt/youfu/backups/pre-141-20261129T191550.dump`；
+- 141 已应用并登记，`migration-contract` 新增 `asset.scan_log_sequence` 探针；
+- `assetSequenceGrant.pglite.test.ts` 负控制：应用前 false，应用后 true。
+
+### 真实 PG UAT
+
+脚本：`scripts/uat-asset-permissions-r1115.mjs`（`uat-perm-*`，测后清理）。
+
+r11.16 部署后复测：
+
+```text
+worker + asset.stocktake.execute 扫码          200/200
+worker 修正/审批                               403/403
+admin2 审批，位置差异写回 4F ICU               200/200
+operator + asset.loan.execute 借出             201
+worker 借出                                    403
+operator 归还                                  200
+operator 审批调拨                               403
+admin2 审批 + admin 接收，位置 5F ICU          200/200/200
+worker 500 条批扫                              200，流水 500，326ms
+租户清理                                        PASS
+```
+
+### Live
+
+```text
+health/ready 200
+SQL 145 / _migrations 149
+门禁 145/149 + 19/19
+/assets* 未登录均 401
+/pilot/asset-operations、/pilot/asset-stocktakes、/pilot/asset-labels 均 200
+部署后 backend 无新增 error
+```
+
+数据库备份：`/opt/youfu/backups/r1116-20261129T192328/db.dump`。
+
 ## 16. 约束
 
 - `release-manifest.json` / `release-baseline.json` 是可复现发布 artifact，不进入源码库；

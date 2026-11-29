@@ -4,8 +4,8 @@
 
 | 项 | 状态 |
 | --- | --- |
-| 后端发布 | r11.15，当前 `/opt/youfu/releases/20261129T105323-a5ef871f46b4`；分支 `hotfix/r11.15-scan-batch` |
-| 后端 CI | run `46254475674`，success |
+| 后端发布 | r11.16，当前 `/opt/youfu/releases/20261129T111720-ec3675079c3e`；分支 `hotfix/r11.16-scan-seq-grant` |
+| 后端 CI | run `46256458390`，success |
 | 主站前端 | 已部署，index asset `assets/index-z4KBT6zs.js`；commit `4312bec` |
 | PC pilot 前端 | 已部署，index asset `assets/index-gDOplrAN.js` |
 | H5 | 已部署，index asset `assets/index-CWohyopO.js`；commit `130bb2b`；worker/admin 双契约 |
@@ -14,10 +14,11 @@
 | live 边界烟测 | uat 租户 PASS，测后清理；真实租户只读复核 PASS |
 | live 角色边界 | worker admin/events/dispatch-recommend 均 403；worker open 200；admin 200 |
 | 数据大屏 | r11.8；部门筛选、今日/超时/积压 KPI、需要关注 Top5、SLA 老化、师傅负载 Top5、阶段时长 P50/P90、电视墙三屏轮播、部门过程挖掘、下钻；timeout 与 overdue 已统一为 1 |
-| 固定资产盘点 | r11.9 + r11.12 + r11.13 + r11.14 + r11.15；计划/基线快照/扫码/盘盈盘亏/差异审批/CSV 导出；责任人列、单条修正、真实范围下拉；查询索引；扫码可 opt-in `asset.stocktake.execute`；批扫预加载 + 流水单条 INSERT；live 只读烟测 PASS |
-| 资产借还/调拨 | r11.10 + r11.12 + r11.13 + r11.14；借出/归还/取消、逾期标记；调拨申请→审批→接收，接收才改位置；列表/详情显示借出中/已逾期；借出与调拨互斥；创建锁 + 接收三重校验；借出弹窗每次刷新；借出可 opt-in `asset.loan.execute`；live 只读烟测 PASS |
-| 资产批量/RFID | r11.11 + r11.15；批量标签打印、盘点 `scan-batch`（≤500 条 EPC/编号，重复去重）；预加载资产/明细，流水合并 INSERT；为 UHF 试点准备软件入口 |
-| 迁移账本 | r11.13 + r11.14 + r11.15；128–134 已备份后补应用，140 查询索引已应用；`migration:drift` 144/144 迁移 + 18/18 Schema probe PASS；部署前 fail-closed |
+| 固定资产盘点 | r11.9 + r11.12 + r11.13 + r11.14 + r11.15 + r11.16；计划/基线快照/扫码/盘盈盘亏/差异审批/CSV 导出；责任人列、单条修正、真实范围下拉；查询索引；扫码可 opt-in `asset.stocktake.execute`；批扫预加载 + 流水单条 INSERT；141 修复扫描流水序列授权；真实 PG UAT PASS |
+| 资产借还/调拨 | r11.10 + r11.12 + r11.13 + r11.14；借出/归还/取消、逾期标记；调拨申请→审批→接收，接收才改位置；列表/详情显示借出中/已逾期；借出与调拨互斥；创建锁 + 接收三重校验；借出弹窗每次刷新；借出可 opt-in `asset.loan.execute`；真实 PG UAT PASS |
+| 资产批量/RFID | r11.11 + r11.15；批量标签打印、盘点 `scan-batch`（≤500 条 EPC/编号，重复去重）；预加载资产/明细，流水合并 INSERT；真实 PG 500 条约 230–330ms；为 UHF 试点准备软件入口 |
+| 迁移账本 | r11.13 + r11.14 + r11.15 + r11.16；128–134 已备份后补应用，140 查询索引、141 扫描流水序列授权已应用；`migration:drift` 145/145 迁移 + 19/19 Schema probe PASS；部署前 fail-closed |
+| 资产真实 PG UAT | `uat-perm-*` 隔离租户：权限边界、审批回写、借出/调拨、500 条批扫全 PASS，测后清理；见 `docs/asset-uat-r1115-20261129.md` |
 | 生产租户迁移 | `zixing-hospital` 已迁移到主库（75 表 / 463 行，媒体 6 文件） |
 | 主库生产租户口径 | workbench audit PASS：active=1 done=6 today_done=1 today_new=0；重复 worker PASS |
 | 工作台统计/重复 worker | 主站 + pilot PASS |

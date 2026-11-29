@@ -168,6 +168,18 @@ backup=/opt/youfu/backups/r1113-20261129T173016
 
 首次 r11.13 部署在迁移器调用上失败（脚本内部已 `sudo -u postgres`，外层重复 sudo），失败发生在迁移前；已恢复 r11.12 代码/SQL 后修正脚本重跑。该失败不改变账本，保留首次备份 `r1113-20261129T172932` 供审计。
 
+2026-11-29 19:23 r11.16：
+
+```text
+repoFiles=145 ledgerEntries=149 aliases=4
+missing=[] unknown=[] aliasProblems=[]
+schema=19/19
+141_asset_stocktake_sequence_grants.sql applied
+current=/opt/youfu/releases/20261129T111720-ec3675079c3e
+```
+
+141 是真实 PG UAT 发现的 P0：`asset_stocktake_scan_log.id bigserial` 没有给 `youfu_app` 序列 USAGE，扫描流水插入 42501。已在 `migration-contract` 增加 `asset.scan_log_sequence` 探针，避免同类“表已授权、序列没授权”再次漏过。
+
 ## 9. 仍未完成
 
 - `scripts/dispatch-energy-callbacks.mjs` 已有，但 ECS 上没有 systemd timer/service，且 `.env` 没有 `ENERGY_PLATFORM_WEBHOOK_URL`。当前能耗工单为 0，outbox 不会积压；一旦能源平台开始建单，回调不会自动投递。接入前必须补 timer + 出站 URL/密钥，并监控 `dead_letter`。
