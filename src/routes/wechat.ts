@@ -1,7 +1,7 @@
 // ③ 微信 JSSDK 公开端点（免登录，挂在 authMiddleware 之前）：
 //   GET /api/v1/wechat/jssdk-config?url= —— 返回 wx.config 签名，供 H5 在微信内录音前注入
-// 诚实降级：未配置 WECHAT_APPID/WECHAT_APPSECRET（或 MP_APPID/MP_APPSECRET）→ 503
-// （前端据此回退手输/USB，不假装相机可用）。
+// 诚实降级：未配置公众号 WECHAT_APPID/WECHAT_APPSECRET → 503
+// （前端据此回退手输/USB，不假装相机可用；MP_* 是小程序凭证，不能代替）。
 import { Router } from 'express';
 import { getJssdkConfig, wechatConfigured } from '../services/wechat.js';
 
@@ -13,7 +13,7 @@ router.get('/jssdk-config', async (req, res, next) => {
       return res.status(503).json({
         ok: false,
         code: 'WECHAT_CFG',
-        message: '微信 JSSDK 未配置（请设置 WECHAT_APPID/WECHAT_APPSECRET 或 MP_APPID/MP_APPSECRET）',
+        message: '微信 JSSDK 未配置（请设置公众号 WECHAT_APPID/WECHAT_APPSECRET；MP_* 是小程序凭证，不可代替）',
       });
     }
     const url = (req.query.url as string) || '';
