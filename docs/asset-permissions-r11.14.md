@@ -45,7 +45,10 @@ operator/worker 无法在现场盘点扫码或办理借出。直接放宽 `asset
 - `assetStocktake.pglite.test.ts`：worker + `asset.stocktake.execute` 可扫码，但修正/审批/新建均 403。
 - `assetOps.pglite.test.ts`：operator + `asset.loan.execute` 可借出/归还，但调拨审批 403；worker 无权限借出 403。
 - `AssetStocktakePage.test.tsx`：仅有执行权限时，扫码/批量按钮可见，新建/提交/修正不可见。
-- 后端全量、前端全量见 release baseline。
+- 后端全量：237 文件 / 2737 用例；前端全量：42 文件 / 287 用例。
+- CI：run `46252194112` success；artifact `15306487704`。
+- live 门禁：144 仓库迁移 + 4 别名 = 148 账本，18/18 Schema probe；SQL 144。
+- live `/assets*` 未登录 401；`/pilot/asset-operations`、`/pilot/asset-stocktakes`、`/pilot/asset-labels` 均 200。
 
 ## 5. 配置示例
 

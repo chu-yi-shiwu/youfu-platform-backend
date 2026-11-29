@@ -660,6 +660,58 @@ SQL 144 / _migrations 148
 部署后 backend 无新增 error
 ```
 
+## 15.13 r11.14：资产执行权限拆分
+
+| 项 | 值 |
+| --- | --- |
+| 后端 commit | `9eca6c0b9a4658eb3977395d4ac052e7a7391645` |
+| 分支 | `hotfix/r11.14-asset-permissions` |
+| tag | `release-20261129-r11.14` |
+| backend CI | run `46252194112`，success |
+| artifact | `youfu-release-9eca6c0b9a4658eb3977395d4ac052e7a7391645`，876,935 bytes |
+| artifact zip sha256 | `f416d5aebf4165e7f80d70b5f5620008efd4ed6a15fed56a302c978f6323af9d` |
+| 本地构建 dist | 165 文件；sha256 `ac795f2493d2f4db140ba145b176a3b5a80a6f0e679742db42dfb9b04f2893b5` |
+| release ID | `20261129T102513-9eca6c0b9a46` |
+| 当前 release | `/opt/youfu/releases/20261129T102513-9eca6c0b9a46` |
+| 前端 commit | `4312bec`，tag `release-20261129-dashboard-r10` |
+| 主站 PC asset | `assets/index-z4KBT6zs.js` |
+| PC pilot asset | `assets/index-gDOplrAN.js` |
+| 后端全量 | 237 文件 / 2737 用例 |
+| 前端全量 | 42 文件 / 287 用例 |
+| 迁移 | 无新增；144 仓库迁移，账本 148 |
+| 部署前门禁 | 144/144 迁移 + 18/18 Schema probe PASS |
+
+### 权限拆分
+
+- 新增 `asset.stocktake.execute`：盘点扫码/批量导入实际值；默认不授予。
+- 新增 `asset.loan.execute`：借出/归还/取消借出；默认不授予。
+- 创建/启动/提交/修正/审批/导出、调拨申请/审批/接收仍要求 `asset.manage`。
+- 前端按钮同步：`canScan = manage || stocktake.execute`，`canLoan = manage || loan.execute`。
+- 审批 maker-checker 不变；未授予执行权限的租户保持 r11.13 行为。
+
+测试：
+
+- worker + `asset.stocktake.execute` 可扫码，修正/审批/新建 403；
+- operator + `asset.loan.execute` 可借出/归还，调拨审批 403；worker 无权限借出 403；
+- 前端仅有盘点执行权限时扫码/批量可见，新建/提交/修正不可见。
+
+### 部署
+
+- 无新迁移；`migrate-as-owner.sh` 以 root 运行并全部 skip，验证了 r11.13 的 root 调用契约修复；
+- 数据库备份：`/opt/youfu/backups/r1114-20261129T183159/db.dump`；
+- 门禁 144/148 + 18/18；
+- live：
+
+```text
+health/ready 200
+main asset assets/index-z4KBT6zs.js
+pilot asset assets/index-gDOplrAN.js
+SQL 144 / _migrations 148
+/assets* 未登录均 401
+/pilot/asset-operations、/pilot/asset-stocktakes、/pilot/asset-labels 均 200
+部署后 backend 无新增 error
+```
+
 ## 16. 约束
 
 - `release-manifest.json` / `release-baseline.json` 是可复现发布 artifact，不进入源码库；
