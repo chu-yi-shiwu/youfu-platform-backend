@@ -19,6 +19,7 @@
 | 资产批量/RFID | r11.11 + r11.15；批量标签打印、盘点 `scan-batch`（≤500 条 EPC/编号，重复去重）；预加载资产/明细，流水合并 INSERT；真实 PG 500 条约 230–330ms；为 UHF 试点准备软件入口 |
 | 迁移账本 | r11.13 + r11.14 + r11.15 + r11.16；128–134 已备份后补应用，140 查询索引、141 扫描流水序列授权已应用；`migration:drift` 145/145 迁移 + 19/19 Schema probe PASS；部署前 fail-closed |
 | 资产真实 PG UAT | `uat-perm-*` 隔离租户：权限边界、审批回写、借出/调拨、500 条批扫全 PASS，测后清理；见 `docs/asset-uat-r1115-20261129.md` |
+| 真实租户执行权限 | `zixing-hospital`：worker `17773639019` 授予 `asset.stocktake.execute`；operator 授予 `asset.loan.execute`；原有权限保留，`platform_audit` 留痕；审批仍 admin。见 `docs/asset-pilot-permissions-20261129.md` |
 | 生产租户迁移 | `zixing-hospital` 已迁移到主库（75 表 / 463 行，媒体 6 文件） |
 | 主库生产租户口径 | workbench audit PASS：active=1 done=6 today_done=1 today_new=0；重复 worker PASS |
 | 工作台统计/重复 worker | 主站 + pilot PASS |
