@@ -83,6 +83,18 @@ describe('P0-2 · CI release artifact 与迁移链对齐', () => {
   });
 });
 
+describe('迁移器调用契约', () => {
+  const script = read('scripts/migrate-as-owner.sh');
+  const runbook = read('docs/runbook.md');
+
+  it('脚本必须以 root 运行；runbook 不得教用户嵌套 sudo -u postgres', () => {
+    expect(script).toContain('id -u');
+    expect(script).toContain('必须以 root 运行');
+    expect(runbook).not.toContain('sudo -u postgres bash scripts/migrate-as-owner.sh');
+    expect(runbook).toContain('sudo bash scripts/migrate-as-owner.sh');
+  });
+});
+
 describe('P0-2 · systemd unit 与 Node22/dist 对齐', () => {
   const unit = read('deploy/youfu-backend.service');
 

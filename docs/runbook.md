@@ -137,7 +137,9 @@ npm run build
 # 3) 生产以属主身份应用
 sudo -u postgres psql -d youfu -v ON_ERROR_STOP=1 -f <迁移文件>
 #    或使用仓库脚本（自动跳过 _migrations 已记录项）
-sudo -u postgres bash scripts/migrate-as-owner.sh
+#    🔴 必须以 root 运行：脚本内部自己 sudo -u postgres；
+#       再套 sudo -u postgres bash ... 会因 postgres 无 sudo 权限在第一条 psql 前失败。
+sudo bash scripts/migrate-as-owner.sh
 # 4) 核对记账
 sudo -u postgres psql -d youfu -c "SELECT count(*) FROM _migrations;"
 ```
@@ -146,7 +148,7 @@ sudo -u postgres psql -d youfu -c "SELECT count(*) FROM _migrations;"
 
 1. 新建空库（或从最近备份恢复的克隆库）。
 2. 记录迁移前 `_migrations` 数量。
-3. 按文件名顺序执行全部迁移；要求 **116/116 成功**、无手工跳过。
+3. 按文件名顺序执行全部迁移；要求全部成功、无手工跳过（数量以当次仓库迁移文件为准）。
 4. 抽查关键列/默认值：
    - `volunteer_activity.slots` 默认值 = 1；
    - `worker.account_id` 存在且 `account_user.id` 为 uuid（比较时 `au.id::text`）；
