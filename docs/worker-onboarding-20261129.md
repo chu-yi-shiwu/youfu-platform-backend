@@ -67,6 +67,7 @@ H5          channel=h5，允许；https://youfu.banerz.cn/h5/
 - PC 端只给 admin/operator：创建/启动/提交/审批；
 - worker 用 H5 或小程序进入「盘点」，扫码/离线补传；
 - H5 入口：`https://youfu.banerz.cn/h5/`，租户 `zixing-hospital`，用户名=手机号，密码=CSV；
+- 主站小程序 5.10.5 已提交移动盘点代码（tag `release-20261130-mp-5.10.5`），待微信开发者工具上传/审核；上线前先用 H5；
 - 如果只想让某个人盘某个计划，创建时填 `assigned_username`（手机号）；
 - 如果想让整个科室盘，创建时选 `assigned_department_id`（如后勤设备科）；
 - 两者同时填写时账号优先；都留空仍是租户级。

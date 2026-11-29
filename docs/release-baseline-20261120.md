@@ -938,6 +938,19 @@ h5 asset assets/index-Ce3ppL7r.js
 
 数据库备份：`/opt/youfu/backups/r1118-20261129T235525/db.dump`；迁移前备份 `/opt/youfu/backups/pre-r1118-20261129T234306.dump`。
 
+## 15.18 主站小程序 5.10.5：移动盘点
+
+| 项 | 值 |
+| --- | --- |
+| 仓库 | `chu-yi-shiwu/youfu-platform-mp` |
+| commit | `0706ac075fe126f051565067ba5324466805788e` |
+| tag | `release-20261130-mp-5.10.5` |
+| 版本 | 5.10.5 |
+| manifest | 268 文件；digest `05f3949987ffcfd75b8510ecc212d24db2bae15dea7061cf76544add460b441d` |
+| 测试 | `node --test` 78 / 78 |
+| 功能 | 工作台「盘点」入口（`asset.stocktake.execute`）；列表/详情；`wx.scanCode` + 手输；`client_scan_id` 幂等；离线队列 50/批补传 |
+| 状态 | 代码已提交；**未上传微信开发者工具、未审核**，不能算线上已发布 |
+
 ## 16. 约束
 
 - `release-manifest.json` / `release-baseline.json` 是可复现发布 artifact，不进入源码库；
