@@ -75,10 +75,13 @@ asset.loan.execute
 - 未授予执行权限的租户保持 r11.13 行为。
 - 现场仍建议保留审批人独立账号，避免执行人与审批人同一人。
 - 执行权限本身是**租户级**：未指定执行人的盘点计划，任何有 `asset.stocktake.execute` 的账号都可扫码；
-  r11.17 起计划可通过 `assigned_username` 指定执行人（指定后仅该账号/admin 可扫），但借出仍是租户级。
+  r11.17 起可用 `assigned_username` 指定执行人，r11.18 起可用 `assigned_department_id` 指定执行科室；
+  账号优先于科室，二者都留空才回到租户级。借出仍是租户级。
   若要按科室隔离借出，需要资产部门范围或自定义岗位，不能靠前端隐藏。
+- r11.18 渠道契约：worker 只允许 `mp/h5`，PC 管理端 403；operator 只允许 `pc`；JWT `ch` + 接口级 `requireChannel`，不再靠前端隐藏。
+- 移动盘点入口：H5 `https://youfu.banerz.cn/h5/`；PC 只做管理动作（创建/启动/提交/审批）。
 - `role_permission` 是**覆盖快照**：给某角色加一个权限会冻结该角色当时的完整权限集，
   平台后续新增默认权限不会自动继承，需重新保存矩阵或删除该角色覆盖行。
-- 执行权限只解决“能不能点”，现场可用还依赖账号绑定：`zixing-hospital` 目前只有 HQ016 绑定 worker 账号，
-  其余 15 名 worker 无登录账号。
-- `scan-batch` 已在 r11.15 做预加载；RFID 硬件、小程序盘点/离线仍未做。
+- 执行权限只解决“能不能点”，现场可用还依赖账号绑定：`zixing-hospital` 后勤设备科 15 名 worker 已批量开通并绑定，
+  worker 16/16 有账号；见 `docs/worker-onboarding-20261129.md`。
+- `scan-batch` 已在 r11.15 做预加载；r11.18 增加 `client_scan_id` 幂等与 H5 离线队列；RFID 硬件、小程序盘点页仍未做。

@@ -118,6 +118,21 @@
       "id": "asset.stocktake_assignee",
       "description": "盘点计划指定执行人列与索引齐全（142）",
       "sql": "SELECT count(*) = 1 AS ok FROM information_schema.columns WHERE table_schema='public' AND table_name='asset_stocktake' AND column_name='assigned_account_id'"
+    },
+    {
+      "id": "asset.stocktake_department_assignee",
+      "description": "盘点计划指定执行科室列与索引齐全（143）",
+      "sql": "SELECT count(*) = 1 AS ok FROM information_schema.columns WHERE table_schema='public' AND table_name='asset_stocktake' AND column_name='assigned_department_id'"
+    },
+    {
+      "id": "asset.scan_log_idempotency",
+      "description": "扫描流水 client_scan_id/channel 与唯一索引齐全（143）",
+      "sql": "SELECT (SELECT count(*) = 2 FROM information_schema.columns WHERE table_schema='public' AND table_name='asset_stocktake_scan_log' AND column_name IN ('client_scan_id','channel')) AND EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND indexname='ux_asset_stocktake_scan_log_client') AS ok"
+    },
+    {
+      "id": "account.worker_phone_backfill",
+      "description": "worker 手机号用户名账号的 phone 已回填（144）",
+      "sql": "SELECT count(*) = 0 AS ok FROM account_user WHERE role='worker' AND phone IS NULL AND username ~ '^1[0-9]{10}$'"
     }
   ]
 }

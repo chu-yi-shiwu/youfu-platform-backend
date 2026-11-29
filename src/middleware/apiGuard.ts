@@ -36,7 +36,7 @@ export const KNOWN_V1_SEGMENTS: ReadonlySet<string> = new Set([
   'audit-logs', 'auth', 'auto-tune', 'basic-data', 'config', 'department-route-rules', 'departments', 'devices', 'entities',
   'equipment', 'export', 'fault-categories', 'features', 'feedback', 'gen-config',
   'generate', 'generate-from-theme', 'health', 'inventory', 'invites', 'items', 'jssdk-config',
-  'materials', 'meta', 'open', 'open-api-logs', 'optimize', 'orders', 'plans', 'points',
+  'materials', 'meta', 'mobile', 'open', 'open-api-logs', 'optimize', 'orders', 'plans', 'points',
   'preview', 'process-mining', 'product-catalog', 'public', 'records', 'scan',
   'settlements', 'similar', 'stats', 'summary', 'tasks',
   'template-contributions', 'templates', 'tenant', 'tenant-info', 'tenants', 'themes',

@@ -65,6 +65,9 @@ const accountCreateSchema = z.object({
   username: z.string().min(2),
   password: z.string().min(6),
   display_name: z.string().optional(),
+  // 与 PUT 同口径：1 开头 11 位大陆手机号；空串=不落库。
+  // 此前 schema 缺 phone，前端建号表单传了也会被 Zod 剥掉，导致账号手机号恒为 NULL。
+  phone: z.string().max(11).optional(),
   // 地基第二步：放宽为 code 形状校验（内置 6 角色 + 租户自建 role_def 岗位均合法）
   role: roleCodeField,
 });
@@ -426,6 +429,9 @@ router.post('/accounts', async (req, res, next) => {
     const auth = res.locals.auth as AuthLocals;
     const tenantId = auth.tenantId;
     const b = accountCreateSchema.parse(req.body);
+    if (b.phone !== undefined && b.phone !== '' && !/^1\d{10}$/.test(b.phone)) {
+      throw new AppError('BAD_PARAM', '手机号格式无效（需 1 开头的 11 位大陆手机号，空串=不落库）', 400);
+    }
     // R15-005 修复：角色分配门禁——operator 不得铸造 admin 或越级分配。
     // P0（2026-11-07）：必须按**落库后的实际角色**判定，不能只在 b.role 显式传入时判定。
     //   省略 role 时落库值默认 'operator'，旧写法 `if (b.role && ...)` 会让 worker/自定义角色
@@ -452,9 +458,10 @@ router.post('/accounts', async (req, res, next) => {
         throw new AppError('CONFLICT', '该租户下用户名已存在', 409);
       }
       const r = await client.query(
-        `INSERT INTO account_user (tenant_id, username, password_hash, display_name, role, active)
-         VALUES ($1,$2,$3,$4,$5,true) RETURNING ${COLS}`,
-        [tenantId, b.username, hashPassword(b.password), b.display_name ?? null, targetRole],
+        `INSERT INTO account_user (tenant_id, username, password_hash, display_name, role, active, phone)
+         VALUES ($1,$2,$3,$4,$5,true,$6) RETURNING ${COLS}`,
+        [tenantId, b.username, hashPassword(b.password), b.display_name ?? null, targetRole,
+          b.phone?.trim() || null],
       );
       return toPublic(r.rows[0]);
     });
@@ -462,6 +469,7 @@ router.post('/accounts', async (req, res, next) => {
     await audit(auth.username ?? 'unknown', 'account.create', (item as { id?: string })?.id ?? null, tenantId, {
       username: b.username,
       role: targetRole,
+      phone: b.phone?.trim() || null,
     });
     return res.status(201).json({ ok: true, code: 0, item });
   } catch (e) {

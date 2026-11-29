@@ -129,7 +129,10 @@ async function setup() {
   const jwt = await import('../dist/middleware/auth.js');
   const now = Math.floor(Date.now() / 1000);
   const token = (u, role) => jwt.signJwt({
-    sub: accounts[u], tid: TENANT, role, username: u, tv: 0, iat: now, exp: now + 7200,
+    sub: accounts[u], tid: TENANT, role, username: u, tv: 0,
+    // 渠道契约：worker 走 mp（移动执行），其余走 pc（管理端）。
+    ch: role === 'worker' ? 'mp' : 'pc',
+    iat: now, exp: now + 7200,
   }, process.env.JWT_SECRET);
   return {
     admin: token('perm_admin', 'admin'),
@@ -184,9 +187,9 @@ async function main() {
   const started = planId ? await request('POST', `/assets/stocktakes/${planId}/start`, undefined, ctx.admin) : { status: 0 };
   check('admin 创建/启动盘点', expect(plan, 201) && expect(started, 200), `${plan.status}/${started.status}`);
 
-  const scan1 = await request('POST', `/assets/stocktakes/${planId}/scan`, { code: a1?.asset_no }, ctx.worker);
-  const scan2 = await request('POST', `/assets/stocktakes/${planId}/scan`, { code: a2?.asset_no, location: '4F ICU' }, ctx.worker);
-  check('worker + asset.stocktake.execute 可扫码', expect(scan1, 200) && expect(scan2, 200), `${scan1.status}/${scan2.status} body=${JSON.stringify(scan1.body).slice(0, 240)}`);
+  const scan1 = await request('POST', `/mobile/stocktakes/${planId}/scan`, { code: a1?.asset_no }, ctx.worker);
+  const scan2 = await request('POST', `/mobile/stocktakes/${planId}/scan`, { code: a2?.asset_no, location: '4F ICU' }, ctx.worker);
+  check('worker + asset.stocktake.execute 可扫码（移动端点）', expect(scan1, 200) && expect(scan2, 200), `${scan1.status}/${scan2.status} body=${JSON.stringify(scan1.body).slice(0, 240)}`);
 
   const itemId = scan1.body?.item?.id;
   const patch = await request('PATCH', `/assets/stocktakes/${planId}/items/${itemId}`, { actual_location: '3F ICU' }, ctx.worker);
@@ -205,11 +208,24 @@ async function main() {
   }, ctx.admin);
   const assignedPlanId = assignedPlan.body?.item?.id;
   await request('POST', `/assets/stocktakes/${assignedPlanId}/start`, undefined, ctx.admin);
-  const otherScan = await request('POST', `/assets/stocktakes/${assignedPlanId}/scan`, { code: a1?.asset_no }, ctx.worker2);
-  const assignedScan = await request('POST', `/assets/stocktakes/${assignedPlanId}/scan`, { code: a1?.asset_no }, ctx.worker);
+  const clientScanId = '77777777-7777-4777-8777-777777777777';
+  const otherScan = await request('POST', `/mobile/stocktakes/${assignedPlanId}/scan`, { code: a1?.asset_no }, ctx.worker2);
+  const assignedScan = await request('POST', `/mobile/stocktakes/${assignedPlanId}/scan`, {
+    code: a1?.asset_no, client_scan_id: clientScanId,
+  }, ctx.worker);
+  const assignedRetry = await request('POST', `/mobile/stocktakes/${assignedPlanId}/scan`, {
+    code: a1?.asset_no, client_scan_id: clientScanId,
+  }, ctx.worker);
   const adminScan = await request('POST', `/assets/stocktakes/${assignedPlanId}/scan`, { code: a1?.asset_no }, ctx.admin);
   const assignedDetail = await request('GET', `/assets/stocktakes/${assignedPlanId}`, undefined, ctx.admin);
   check('指定执行人：其他 worker 403，指定 worker/admin 200', expect(assignedPlan, 201) && expect(otherScan, 403) && expect(assignedScan, 200) && expect(adminScan, 200) && assignedDetail.body?.item?.assigned_username === 'perm_worker', `${assignedPlan.status}/${otherScan.status}/${assignedScan.status}/${adminScan.status} by=${assignedDetail.body?.item?.assigned_username}`);
+  check('移动扫码 client_scan_id 幂等：重试 duplicate=true', expect(assignedRetry, 200) && assignedRetry.body?.duplicate === true, `status=${assignedRetry.status} duplicate=${assignedRetry.body?.duplicate}`);
+
+  const w1List = await request('GET', '/mobile/stocktakes?limit=100', undefined, ctx.worker);
+  const w2List = await request('GET', '/mobile/stocktakes?limit=100', undefined, ctx.worker2);
+  const w1Ids = (w1List.body?.items || []).map((x) => x.id);
+  const w2Ids = (w2List.body?.items || []).map((x) => x.id);
+  check('移动可见性：指定执行人计划只出现在本人列表', expect(w1List, 200) && expect(w2List, 200) && w1Ids.includes(assignedPlanId) && !w2Ids.includes(assignedPlanId), `w1=${w1List.status}/${w1Ids.length} w2=${w2List.status}/${w2Ids.length}`);
 
   // 2) 借出：operator 可借出/归还；worker 无权限；调拨审批仍 admin
   const loan = await request('POST', `/assets/${a1?.id}/loan`, { borrower_name: 'UAT借用人' }, ctx.operator);
@@ -236,7 +252,7 @@ async function main() {
   await request('POST', `/assets/stocktakes/${batchPlanId}/start`, undefined, ctx.admin);
   const items = Array.from({ length: 500 }, (_, i) => ({ epc: `UAT-EPC-${RUN}-${i}`, scan_method: 'uhf' }));
   const t0 = Date.now();
-  const batch = await request('POST', `/assets/stocktakes/${batchPlanId}/scan-batch`, { items }, ctx.worker);
+  const batch = await request('POST', `/mobile/stocktakes/${batchPlanId}/scan-batch`, { items }, ctx.worker);
   const elapsed = Date.now() - t0;
   const logs = await tenantQuery(
     `SELECT count(*)::int AS n FROM asset_stocktake_scan_log WHERE stocktake_id=$1`,

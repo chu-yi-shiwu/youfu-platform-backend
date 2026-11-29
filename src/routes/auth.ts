@@ -4,6 +4,7 @@ import { Router } from 'express';
 import z from 'zod';
 import { AUTH_MODE, DEFAULT_TENANT_ID, loginRateLimit, type AuthLocals } from '../middleware/auth.js';
 import { canAssignRole, listPerms, requirePermission, ROLE_CODE_RE } from '../middleware/role.js';
+import { assertChannelRole, type LoginChannel } from '../middleware/channel.js';
 import { AppError } from '../middleware/error.js';
 import { code2Session } from '../services/wechatMp.js';
 import { MODULE_KEYS } from '../modules/catalog.js';
@@ -47,25 +48,16 @@ const loginSchema = z.object({
   username: z.string().min(1).max(64),
   password: z.string().min(1).max(200),
   tenant: z.string().max(64).optional(),
-  // 渠道收口：pc=管理端，mp=微信小程序。缺省（老客户端）不拦，保持兼容。
-  channel: z.enum(['pc', 'mp']).optional(),
+  // 渠道契约：pc=管理端，mp=微信小程序，h5=移动作业网页端。
+  // 缺省按 pc 兼容旧客户端；不再“缺省即放行”，否则 worker 不带 channel 就能绕开收口。
+  channel: z.enum(['pc', 'mp', 'h5']).optional(),
 });
-
-/** 渠道与角色冲突：师傅只允许小程序，运营只允许 PC。管理员/审核员两边均可用。 */
-function assertChannelRole(role: string, channel: 'pc' | 'mp' | undefined): void {
-  if (!channel) return;
-  if (channel === 'pc' && role === 'worker') {
-    throw new AppError('CHANNEL_FORBIDDEN', '师傅账号请使用「优服家」微信小程序登录', 403);
-  }
-  if (channel === 'mp' && role === 'operator') {
-    throw new AppError('CHANNEL_FORBIDDEN', '运营账号请使用 PC 管理端登录', 403);
-  }
-}
 
 // POST /api/v1/auth/login —— 公开（豁免鉴权）：校验账密并签发 JWT
 router.post('/auth/login', loginRateLimit(), async (req, res, next) => {
   try {
     const { username, password, tenant, channel } = loginSchema.parse(req.body);
+    const loginChannel: LoginChannel = channel ?? 'pc';
     const tenantId = normalizeTenant(tenant) ?? req.header('X-Tenant-Id') ?? DEFAULT_LOGIN_TENANT;
 
     // 平台层停用/未激活租户禁止登录（E_min：tenant_registry.status）
@@ -100,7 +92,7 @@ router.post('/auth/login', loginRateLimit(), async (req, res, next) => {
       return res.status(401).json({ ok: false, code: 'AUTH_003', message: 'invalid credentials' });
     }
     // 渠道收口（服务端强校验，前端拦截只是第一层）
-    assertChannelRole(user.role, channel);
+    assertChannelRole(user.role, loginChannel);
 
     const secret = resolveSecret();
     if (!secret) {
@@ -111,7 +103,14 @@ router.post('/auth/login', loginRateLimit(), async (req, res, next) => {
       listPerms({ tenantId, requestId: '', role: user.role, authMode: 'prod' }, client),
     { system: true });
     const token = signLoginToken(
-      { sub: user.id, tid: tenantId, role: user.role as AccountRole, username: user.username, tokenVersion: Number(user.token_version ?? 0) },
+      {
+        sub: user.id,
+        tid: tenantId,
+        role: user.role as AccountRole,
+        username: user.username,
+        tokenVersion: Number(user.token_version ?? 0),
+        channel: loginChannel,
+      },
       secret,
     );
     // A-1：种下看板鉴权 cookie（httpOnly + sameSite），供 /process-mining 等管理页同域导航自动携带。
@@ -292,11 +291,12 @@ router.post('/auth/wx-bind', loginRateLimit(), async (req, res, next) => {
 // POST /api/v1/auth/wx-login —— 免登录：openid 直接换 JWT（未绑定返回提示）
 router.post('/auth/wx-login', loginRateLimit(), async (req, res, next) => {
   try {
-    const { code, tenant, channel } = z.object({
+    const { code, tenant } = z.object({
       code: z.string().min(1).max(200),
       tenant: z.string().max(64).optional(),
-      channel: z.enum(['pc', 'mp']).optional(),
     }).parse(req.body);
+    // wx-login 本质是微信小程序渠道，不接受客户端自报 pc 来绕开 operator 收口。
+    const wxChannel: LoginChannel = 'mp';
     const tenantId = normalizeTenant(tenant) ?? req.header('X-Tenant-Id') ?? DEFAULT_LOGIN_TENANT;
     const sess = await code2Session(code);
     if (!sess?.openid) return res.status(502).json({ ok: false, code: 'WX_002', message: 'wx code2session fail' });
@@ -309,11 +309,18 @@ router.post('/auth/wx-login', loginRateLimit(), async (req, res, next) => {
     }
     const row = user.rows[0];
     // 渠道收口：运营不能用小程序静默登录
-    assertChannelRole(row.role, channel);
+    assertChannelRole(row.role, wxChannel);
     const secret = resolveSecret();
     if (!secret) return res.status(500).json({ ok: false, code: 'AUTH_CFG', message: 'JWT_SECRET not configured' });
     const token = signLoginToken(
-      { sub: row.id, tid: tenantId, role: row.role as AccountRole, username: row.username, tokenVersion: Number(row.token_version ?? 0) },
+      {
+        sub: row.id,
+        tid: tenantId,
+        role: row.role as AccountRole,
+        username: row.username,
+        tokenVersion: Number(row.token_version ?? 0),
+        channel: wxChannel,
+      },
       secret,
     );
     const permissions = await withTenantClient(tenantId, (client) =>

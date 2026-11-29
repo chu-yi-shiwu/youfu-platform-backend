@@ -9,6 +9,7 @@
 import crypto from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { signJwt } from './middleware/auth.js';
+import type { LoginChannel } from './middleware/channel.js';
 import { ROLES } from './middleware/role.js';
 import { withTenantClient } from './db/pool.js';
 import { isRoleUsable } from './repo/roleDef.js';
@@ -89,7 +90,14 @@ export function verifyPassword(password: string, stored: string): boolean {
 const DEFAULT_TTL_SECONDS = 60 * 60 * 24; // 24h
 
 export function signLoginToken(
-  user: { sub: string; tid: string; role: AccountRole; username: string; tokenVersion?: number },
+  user: {
+    sub: string;
+    tid: string;
+    role: AccountRole;
+    username: string;
+    tokenVersion?: number;
+    channel?: LoginChannel;
+  },
   secret: string,
 ): string {
   const ttl = Number(process.env.JWT_TTL_SECONDS ?? DEFAULT_TTL_SECONDS);
@@ -100,6 +108,8 @@ export function signLoginToken(
       tid: user.tid,
       role: user.role,
       username: user.username,
+      // 渠道契约：新 token 必带 ch；旧 token 无 ch 时由 channelOf 按角色回推。
+      ...(user.channel ? { ch: user.channel } : {}),
       // 115：旧调用方不传 tv 时保持兼容（鉴权端只在新 token 带 tv 时回查）
       ...(typeof user.tokenVersion === 'number' ? { tv: user.tokenVersion } : {}),
       exp,
@@ -115,6 +125,7 @@ export interface CreateUserInput {
   password: string;
   display_name?: string | null;
   role?: AccountRole;
+  phone?: string | null;
 }
 
 export async function createUser(
@@ -133,10 +144,11 @@ export async function createUser(
     throw new AppError('BAD_PARAM', `unknown role: ${role}`, 400);
   }
   const r = await client.query<AccountUser>(
-    `INSERT INTO account_user (tenant_id, username, password_hash, display_name, role, active)
-     VALUES ($1, $2, $3, $4, $5, true)
-     RETURNING id, tenant_id, username, display_name, role, active, token_version`,
-    [tenantId, input.username, hashPassword(input.password), input.display_name ?? null, role],
+    `INSERT INTO account_user (tenant_id, username, password_hash, display_name, role, active, phone)
+     VALUES ($1, $2, $3, $4, $5, true, $6)
+     RETURNING id, tenant_id, username, display_name, role, active, phone, token_version`,
+    [tenantId, input.username, hashPassword(input.password), input.display_name ?? null, role,
+      input.phone ?? null],
   );
   return r.rows[0];
 }

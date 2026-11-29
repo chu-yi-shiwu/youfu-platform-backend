@@ -95,12 +95,22 @@ GET    /assets/by-tag?tag=
 
 测试：`assetStocktake.pglite.test.ts` 新增单条修正归零、note 清空/保留；`AssetStocktakePage.test.tsx` 新增责任人列、修正 PATCH、范围选项接线。
 
-## 5.2 已知边界（未在本轮实现）
+## 5.2 已知边界
 
-- 盘点入口仍只有 PC 端；小程序盘点任务、扫码、弱网离线队列未做。现场床边盘点需要后续补移动端。
+- r11.18 起移动端已补：H5 `/h5/` 盘点列表、执行、扫码、离线队列；PC 仍负责创建/启动/提交/审批；微信小程序页面待客户端发版，后端 `/mobile/stocktakes` 契约已就绪。
 - `scan-batch` 单次最多 500 条；r11.15 已改为预加载资产/明细 + 单条多行流水 INSERT，逐条仍复用 `processScan` 做差异和 upsert。若未来单次需要 1000+，再做批量 upsert/COPY。详见 `docs/asset-scan-batch-20261129.md`。
 - ~~盘点写操作仍统一 `asset.manage`~~ → r11.14 已拆执行面：扫码/批量导入可用 `asset.stocktake.execute`（opt-in）；创建/启动/提交/修正/审批仍 `asset.manage`。前端按钮同步按执行权限显示，不能只靠隐藏按钮。
 - 盘盈未登记标签只记录，不自动建档；需要管理员核对后手工建档/绑定。
+
+## 5.3 r11.18 移动盘点架构（2026-11-29）
+
+- 渠道：`pc/mp/h5`；worker 只允许 `mp/h5`，operator 只允许 `pc`；JWT 增加 `ch`，PC 管理面与移动执行面分别做接口级渠道守卫。
+- 移动 BFF：`/mobile/stocktakes`（列表、详情、分页明细、单扫、批扫），PC 管理接口保持不变。
+- 可见性：`assigned_account_id` > `assigned_department_id`（匹配 `worker.department_id`）> 租户级；admin 全量；非 admin 未绑定 worker 档案 403。
+- 幂等：`asset_stocktake_scan_log.client_scan_id` + 唯一索引；重复扫码返回 `duplicate=true`，不重复计数/写流水。
+- 离线：H5 `h5/stocktakeQueue.ts` 按计划分桶存 localStorage，联网后按 50 条批量补传。
+- 迁移：143 科室执行人/幂等键/渠道列；144 回填 worker 手机号账号的 `account_user.phone`。
+- 测试：`assetStocktake.pglite.test.ts` 覆盖个人/科室/租户级可见性、渠道守卫、幂等；H5 `h5StocktakePage.test.tsx` 覆盖在线扫码与离线入队。
 
 ## 6. 后续芯片标签
 

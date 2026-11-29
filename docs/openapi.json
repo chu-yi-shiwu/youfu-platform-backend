@@ -4,7 +4,7 @@
     "title": "优服家 API",
     "version": "0.0.0-generated",
     "description": "多租户物业 SaaS 后端开放规范（M-3 交付）。\n\n**口径**：本文件由 `tools/generate_openapi.mjs` 自动扫描 `src/server.ts` 挂载表与 `src/routes/*.ts`、`src/webhook/routes.ts` 路由声明生成（generated，非手写）。\n\n**诚实边界**：summary/description 取自路由上方中文注释（启发式）；请求/响应 schema 为宽松骨架，字段一律以服务端实现为准，不编造字段。\n\n**鉴权**：租户/管理端 JWT Bearer；开放 API 走 X-App-Key + X-App-Secret（openApiAuth）；公开端点见各操作 security: []。",
-    "x-generated-at": "2026-11-29T12:17:32.829Z",
+    "x-generated-at": "2026-11-29T15:20:57.391Z",
     "x-generator": "tools/generate_openapi.mjs",
     "x-source": "src/server.ts + src/routes/*.ts + src/webhook/routes.ts（代码扫描口径）"
   },
@@ -133,6 +133,10 @@
     {
       "name": "material",
       "description": "路由文件：src/routes/material.ts"
+    },
+    {
+      "name": "mobileStocktake",
+      "description": "路由文件：src/routes/mobileStocktake.ts"
     },
     {
       "name": "assetStocktake",
@@ -4882,7 +4886,7 @@
           "auth"
         ],
         "summary": "— 公开（豁免鉴权）：校验账密并签发 JWT",
-        "description": "来源：src/routes/auth.ts:66\n\n服务端响应状态码（代码扫描）：200, 401, 403, 500\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/auth.ts:57\n\n服务端响应状态码（代码扫描）：200, 401, 403, 500\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -4958,7 +4962,7 @@
           "auth"
         ],
         "summary": "— 受保护：返回当前令牌对应账户",
-        "description": "来源：src/routes/auth.ts:131\n\n服务端响应状态码（代码扫描）：200, 401, 404\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/auth.ts:130\n\n服务端响应状态码（代码扫描）：200, 401, 404\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -5010,7 +5014,7 @@
           "auth"
         ],
         "summary": "— 受保护：登录用户修改自己的密码（需旧密码校验）",
-        "description": "来源：src/routes/auth.ts:198\n\n服务端响应状态码（代码扫描）：200, 401, 404\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/auth.ts:197\n\n服务端响应状态码（代码扫描）：200, 401, 404\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -5074,7 +5078,7 @@
           "auth"
         ],
         "summary": "— admin：创建账户（同租户）",
-        "description": "来源：src/routes/auth.ts:230\n\n服务端响应状态码（代码扫描）：201, 401, 409\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/auth.ts:229\n\n服务端响应状态码（代码扫描）：201, 401, 409\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -5136,7 +5140,7 @@
           "auth"
         ],
         "summary": "— admin：列出租户内账户",
-        "description": "来源：src/routes/auth.ts:256\n\n服务端响应状态码（代码扫描）：200, 401\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/auth.ts:255\n\n服务端响应状态码（代码扫描）：200, 401\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -5176,7 +5180,7 @@
           "auth"
         ],
         "summary": "============ v5.0 P0：微信 openid 绑定/免密登录 ============",
-        "description": "— 需登录态：wx.login code → openid → 绑定当前账号（一次绑定终身免密）\n\n来源：src/routes/auth.ts:270\n\n服务端响应状态码（代码扫描）：200, 401, 409, 502\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "— 需登录态：wx.login code → openid → 绑定当前账号（一次绑定终身免密）\n\n来源：src/routes/auth.ts:269\n\n服务端响应状态码（代码扫描）：200, 401, 409, 502\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -5252,7 +5256,7 @@
           "auth"
         ],
         "summary": "— 免登录：openid 直接换 JWT（未绑定返回提示）",
-        "description": "来源：src/routes/auth.ts:293\n\n服务端响应状态码（代码扫描）：200, 409, 500, 502\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/auth.ts:292\n\n服务端响应状态码（代码扫描）：200, 409, 500, 502\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10486,13 +10490,221 @@
         }
       }
     },
+    "/api/v1/mobile/stocktakes": {
+      "get": {
+        "tags": [
+          "mobileStocktake"
+        ],
+        "summary": "============ 我的盘点计划 ============",
+        "description": "来源：src/routes/mobileStocktake.ts:67\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "骨架占位：字段以服务端实现为准"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mobile/stocktakes/{id}": {
+      "get": {
+        "tags": [
+          "mobileStocktake"
+        ],
+        "summary": "============ 计划详情（移动端精简：统计 + 最近流水，不返回 5000 条明细） ============",
+        "description": "来源：src/routes/mobileStocktake.ts:128\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "骨架占位：字段以服务端实现为准"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数（原代码声明形如 :param）"
+          }
+        ]
+      }
+    },
+    "/api/v1/mobile/stocktakes/{id}/items": {
+      "get": {
+        "tags": [
+          "mobileStocktake"
+        ],
+        "summary": "============ 计划明细（分页/搜索，供移动端查待盘资产） ============",
+        "description": "来源：src/routes/mobileStocktake.ts:185\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "骨架占位：字段以服务端实现为准"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数（原代码声明形如 :param）"
+          }
+        ]
+      }
+    },
+    "/api/v1/mobile/stocktakes/{id}/scan": {
+      "post": {
+        "tags": [
+          "mobileStocktake"
+        ],
+        "summary": "============ 扫码（单条） ============",
+        "description": "来源：src/routes/mobileStocktake.ts:233\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "骨架占位：字段以服务端实现为准"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数（原代码声明形如 :param）"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "骨架占位：请求字段以服务端实现为准"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mobile/stocktakes/{id}/scan-batch": {
+      "post": {
+        "tags": [
+          "mobileStocktake"
+        ],
+        "summary": "============ 批扫 / 离线队列补传 ============",
+        "description": "来源：src/routes/mobileStocktake.ts:254\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "骨架占位：字段以服务端实现为准"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数（原代码声明形如 :param）"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "骨架占位：请求字段以服务端实现为准"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/assets/stocktakes": {
       "get": {
         "tags": [
           "assetStocktake"
         ],
         "summary": "GET /api/v1/assets/stocktakes",
-        "description": "来源：src/routes/assetStocktake.ts:445\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:54\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10518,7 +10730,7 @@
           "assetStocktake"
         ],
         "summary": "POST /api/v1/assets/stocktakes",
-        "description": "来源：src/routes/assetStocktake.ts:483\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:94\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10558,7 +10770,7 @@
           "assetStocktake"
         ],
         "summary": "GET /api/v1/assets/stocktakes/{id}",
-        "description": "来源：src/routes/assetStocktake.ts:513\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:135\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10597,7 +10809,7 @@
           "assetStocktake"
         ],
         "summary": "POST /api/v1/assets/stocktakes/{id}/start",
-        "description": "来源：src/routes/assetStocktake.ts:540\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:176\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10648,7 +10860,7 @@
           "assetStocktake"
         ],
         "summary": "POST /api/v1/assets/stocktakes/{id}/scan",
-        "description": "来源：src/routes/assetStocktake.ts:577\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:213\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10699,7 +10911,7 @@
           "assetStocktake"
         ],
         "summary": "RFID/UHF 手持机一次读多枚标签后批量回传；每枚都走 processScan，重复 EPC 只更新同一条明细。",
-        "description": "来源：src/routes/assetStocktake.ts:595\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:233\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10750,7 +10962,7 @@
           "assetStocktake"
         ],
         "summary": "PATCH /api/v1/assets/stocktakes/{id}/items/{itemId}",
-        "description": "来源：src/routes/assetStocktake.ts:623\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:262\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10810,7 +11022,7 @@
           "assetStocktake"
         ],
         "summary": "POST /api/v1/assets/stocktakes/{id}/submit",
-        "description": "来源：src/routes/assetStocktake.ts:665\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:304\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10861,7 +11073,7 @@
           "assetStocktake"
         ],
         "summary": "POST /api/v1/assets/stocktakes/{id}/approve",
-        "description": "来源：src/routes/assetStocktake.ts:697\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:336\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10912,7 +11124,7 @@
           "assetStocktake"
         ],
         "summary": "POST /api/v1/assets/stocktakes/{id}/reject",
-        "description": "来源：src/routes/assetStocktake.ts:758\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:397\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -10963,7 +11175,7 @@
           "assetStocktake"
         ],
         "summary": "POST /api/v1/assets/stocktakes/{id}/cancel",
-        "description": "来源：src/routes/assetStocktake.ts:786\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:425\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11014,7 +11226,7 @@
           "assetStocktake"
         ],
         "summary": "GET /api/v1/assets/stocktakes/{id}/export",
-        "description": "来源：src/routes/assetStocktake.ts:827\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:466\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11053,7 +11265,7 @@
           "assetStocktake"
         ],
         "summary": "GET /api/v1/assets/{id}/tags",
-        "description": "来源：src/routes/assetStocktake.ts:860\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:499\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11090,7 +11302,7 @@
           "assetStocktake"
         ],
         "summary": "POST /api/v1/assets/{id}/tags",
-        "description": "来源：src/routes/assetStocktake.ts:875\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:514\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11141,7 +11353,7 @@
           "assetStocktake"
         ],
         "summary": "DELETE /api/v1/assets/tags/{tagId}",
-        "description": "来源：src/routes/assetStocktake.ts:907\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:546\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -11180,7 +11392,7 @@
           "assetStocktake"
         ],
         "summary": "GET /api/v1/assets/by-tag",
-        "description": "来源：src/routes/assetStocktake.ts:929\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/assetStocktake.ts:568\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -13928,7 +14140,7 @@
           "accounts"
         ],
         "summary": "— G6：权限点全集 + 中文名（role.manage）。",
-        "description": "FE 权限矩阵 tab 以此渲染列头，不再硬编码权限点清单。\n\n来源：src/routes/accounts.ts:95\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "FE 权限矩阵 tab 以此渲染列头，不再硬编码权限点清单。\n\n来源：src/routes/accounts.ts:98\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -13956,7 +14168,7 @@
           "accounts"
         ],
         "summary": "— 列出本租户全部 6 角色的权限。",
-        "description": "语义（修正 2026-09-05）：role_permission 表有该租户该角色的行 → **覆盖替换**（只用覆盖集合，非并集）；\n无覆盖行 → 回退官方推荐默认矩阵（overridden:false，随平台升级自动更新）。\n账号权限一期：守卫统一切 role.manage（G4）；响应补 default_perms（§3.5，矩阵\"默认值参考列\"）。\n\n来源：src/routes/accounts.ts:115\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "语义（修正 2026-09-05）：role_permission 表有该租户该角色的行 → **覆盖替换**（只用覆盖集合，非并集）；\n无覆盖行 → 回退官方推荐默认矩阵（overridden:false，随平台升级自动更新）。\n账号权限一期：守卫统一切 role.manage（G4）；响应补 default_perms（§3.5，矩阵\"默认值参考列\"）。\n\n来源：src/routes/accounts.ts:118\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -13984,7 +14196,7 @@
           "accounts"
         ],
         "summary": "— 覆盖某角色的权限点（先删后插，事务）。",
-        "description": "G5：perms 逐项白名单校验（∈ PERMS），非法点 400 BAD_PERM 列出全部——禁错字静默落库\n（hasPerm 恒 false 难排查教训）。\n\n来源：src/routes/accounts.ts:144\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "G5：perms 逐项白名单校验（∈ PERMS），非法点 400 BAD_PERM 列出全部——禁错字静默落库\n（hasPerm 恒 false 难排查教训）。\n\n来源：src/routes/accounts.ts:147\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -14035,7 +14247,7 @@
           "accounts"
         ],
         "summary": "— 本租户全部**可选**角色（内置剔除已退场 + 自建），带来源与启用态。",
-        "description": "来源：src/routes/accounts.ts:251\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/accounts.ts:254\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -14061,7 +14273,7 @@
           "accounts"
         ],
         "summary": "— 新建自定义岗位。",
-        "description": "来源：src/routes/accounts.ts:293\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/accounts.ts:296\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -14101,7 +14313,7 @@
           "accounts"
         ],
         "summary": "— 改自定义岗位的显示名/说明/启用态/排序。",
-        "description": "来源：src/routes/accounts.ts:327\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/accounts.ts:330\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -14150,7 +14362,7 @@
           "accounts"
         ],
         "summary": "— 删除自定义岗位（有账号在用则 409）。",
-        "description": "来源：src/routes/accounts.ts:359\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/accounts.ts:362\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -14189,7 +14401,7 @@
           "accounts"
         ],
         "summary": "============ 账户列表（不外泄密码哈希） ============",
-        "description": "R38-R3-F1 修复：GET /accounts 此前无角色守卫，operator/reporter 均可枚举本租户\n全部账号（username/role/active）。账号权限一期：统一收口 role.manage（G4）——\n租户可显式授予非 admin 管理面；默认矩阵下仅 admin 可读，无默认行为放宽。\n\n来源：src/routes/accounts.ts:390\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "R38-R3-F1 修复：GET /accounts 此前无角色守卫，operator/reporter 均可枚举本租户\n全部账号（username/role/active）。账号权限一期：统一收口 role.manage（G4）——\n租户可显式授予非 admin 管理面；默认矩阵下仅 admin 可读，无默认行为放宽。\n\n来源：src/routes/accounts.ts:393\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -14215,7 +14427,7 @@
           "accounts"
         ],
         "summary": "============ 新建账户 ============",
-        "description": "来源：src/routes/accounts.ts:424\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/accounts.ts:427\n\n服务端响应状态码（代码扫描）：201\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -14255,7 +14467,7 @@
           "accounts"
         ],
         "summary": "============ 账户详情 ============",
-        "description": "来源：src/routes/accounts.ts:406\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/accounts.ts:409\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -14292,7 +14504,7 @@
           "accounts"
         ],
         "summary": "============ 更新账户（显示名/角色/启用/手机号；重置密码走独立端点） ============",
-        "description": "来源：src/routes/accounts.ts:473\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/accounts.ts:481\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -14341,7 +14553,7 @@
           "accounts"
         ],
         "summary": "============ 删除账户（保护：至少保留一个活跃管理员，避免锁死登录） ============",
-        "description": "来源：src/routes/accounts.ts:603\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/accounts.ts:611\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []
@@ -14380,7 +14592,7 @@
           "accounts"
         ],
         "summary": "POST /api/v1/accounts/{id}/reset-password",
-        "description": "来源：src/routes/accounts.ts:569\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "description": "来源：src/routes/accounts.ts:577\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
         "security": [
           {
             "bearerAuth": []

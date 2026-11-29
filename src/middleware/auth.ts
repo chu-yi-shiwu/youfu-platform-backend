@@ -15,6 +15,7 @@ import { AppError } from './error.js';
 import pool, { withTenantClient } from '../db/pool.js';
 import { runWithAuthContext } from '../db/authContext.js';
 import { resolveDataScope } from './dataScope.js';
+import { channelFromToken, type LoginChannel } from './channel.js';
 
 export interface AuthLocals {
   tenantId: string;
@@ -23,6 +24,8 @@ export interface AuthLocals {
   userId?: string;
   username?: string;
   role?: string;
+  /** 登录渠道（pc/mp/h5）；旧 token 无 ch 时由 channelOf 按角色回推 */
+  channel?: LoginChannel;
   /** 115：新签发 JWT 携带；旧 token 缺省 → 不做版本回查（兼容） */
   tokenVersion?: number;
   authMode: 'dev' | 'prod';
@@ -250,6 +253,7 @@ export function resolveIdentity(req: Request): IdentityResult {
         userId: str(payload.sub) ?? str(payload.uid),
         username: str(payload.username) ?? undefined,
         role: str(payload.role) ?? undefined,
+        channel: channelFromToken(payload),
         tokenVersion: typeof payload.tv === 'number' ? payload.tv : undefined,
         authMode: 'prod',
       },
@@ -263,6 +267,7 @@ export function resolveIdentity(req: Request): IdentityResult {
   // 前端 Login 仅发 Bearer token、不发 X-Tenant-Id（见 client.ts）。
   // pilot 阶段缺省落到种子租户，避免 401；可用 DEV_DEFAULT_TENANT 环境变量覆盖。
   const tenantId = req.header('X-Tenant-Id') ?? process.env.DEV_DEFAULT_TENANT ?? DEFAULT_TENANT_ID;
+  const devChannel = req.header('X-Channel');
   return {
     ok: true,
     auth: {
@@ -270,6 +275,7 @@ export function resolveIdentity(req: Request): IdentityResult {
       requestId,
       idempotencyKey,
       role: req.header('X-Role') ?? 'admin',
+      channel: devChannel === 'mp' || devChannel === 'h5' ? devChannel : 'pc',
       authMode: 'dev',
     },
   };

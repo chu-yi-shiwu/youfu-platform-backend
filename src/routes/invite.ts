@@ -349,7 +349,14 @@ router.post('/invites/redeem', loginRateLimit(10), async (req, res, next) => {
     const secret = resolveJwtSecret();
     if (!secret) throw new AppError('AUTH_CFG', 'JWT_SECRET not configured on server', 500);
     const token = signLoginToken(
-      { sub: result.user.id, tid: tenantId, role: result.user.role, username: result.user.username, tokenVersion: Number(result.user.token_version ?? 0) },
+      {
+        sub: result.user.id,
+        tid: tenantId,
+        role: result.user.role,
+        username: result.user.username,
+        tokenVersion: Number(result.user.token_version ?? 0),
+        channel: 'mp',
+      },
       secret,
     );
     await audit(invite.username, 'invite.redeem', invite.id, tenantId, { username: invite.username });

@@ -285,3 +285,47 @@ describe('admin 全部放行（层级校验不得削弱管理员）', () => {
     expect(r.body.code).toBe('BAD_PARAM');
   });
 });
+
+
+// ============================================================================
+// ④ 建号手机号：schema 不得静默剥掉 phone
+// ============================================================================
+describe('POST /accounts 手机号落库', () => {
+  beforeEach(() => {
+    h.auth = { tenantId: T, role: 'admin', authMode: 'prod', userId: 'u-admin', username: 'root', requestId: 'test' };
+  });
+
+  it('创建 worker 时 phone 写入 INSERT 并回显', async () => {
+    h.scripted = [
+      {
+        match: /SELECT 1 FROM account_user WHERE tenant_id=\$1 AND username=\$2/,
+        rows: [],
+        rowCount: 0,
+      },
+      {
+        match: /^INSERT INTO account_user/,
+        rows: [{
+          id: 'acc-new', tenant_id: T, username: '13800000000',
+          display_name: '张三', role: 'worker', active: true, phone: '13800000000',
+        }],
+        rowCount: 1,
+      },
+    ];
+    const r = await call('POST', '/accounts', {
+      username: '13800000000', password: 'secret1', display_name: '张三',
+      role: 'worker', phone: '13800000000',
+    });
+    expect(r.status).toBe(201);
+    expect(r.body.item.phone).toBe('13800000000');
+    const ins = h.calls.find((c) => /^INSERT INTO account_user/.test(c.sql));
+    expect(ins?.params).toContain('13800000000');
+  });
+
+  it('非法手机号 → 400，且不执行 INSERT', async () => {
+    const r = await call('POST', '/accounts', {
+      username: 'bad-phone', password: 'secret1', role: 'worker', phone: '12345',
+    });
+    expect(r.status).toBe(400);
+    expect(touched(/^INSERT INTO account_user/)).toBe(false);
+  });
+});

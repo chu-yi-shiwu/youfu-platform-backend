@@ -159,7 +159,7 @@ beforeEach(async () => {
   // 注意：T_ORPHAN 故意不建登记行（账号在、登记行不在 = 生产漏尾形态）
 });
 
-async function login(tenant: string, password = 'Passw0rd2026', username = 'zhangsan', channel?: 'pc' | 'mp') {
+async function login(tenant: string, password = 'Passw0rd2026', username = 'zhangsan', channel?: 'pc' | 'mp' | 'h5') {
   const r = await fetch(`${base}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -252,8 +252,24 @@ describe('渠道收口（服务端强校验）', () => {
     expect(String((o.body as { token?: string }).token ?? '').length).toBeGreaterThan(10);
   });
 
-  it('缺省 channel（老客户端）不拦，保持兼容', async () => {
-    const r = await login(T_ACTIVE, 'Passw0rd2026', 'worker-a');
+  it('worker + h5 → 正常签发，token 带 ch=h5', async () => {
+    const r = await login(T_ACTIVE, 'Passw0rd2026', 'worker-a', 'h5');
     expect(r.status).toBe(200);
+    const token = String((r.body as { token?: string }).token ?? '');
+    expect(token.length).toBeGreaterThan(10);
+    const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) as { ch?: string };
+    expect(payload.ch).toBe('h5');
+  });
+
+  it('缺省 channel 按 pc 处理：worker 403，admin 200', async () => {
+    const w = await login(T_ACTIVE, 'Passw0rd2026', 'worker-a');
+    expect(w.status).toBe(403);
+    expect((w.body as { code?: string }).code).toBe('CHANNEL_FORBIDDEN');
+
+    const a = await login(T_ACTIVE, 'Passw0rd2026', 'zhangsan');
+    expect(a.status).toBe(200);
+    const token = String((a.body as { token?: string }).token ?? '');
+    const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) as { ch?: string };
+    expect(payload.ch).toBe('pc');
   });
 });

@@ -236,10 +236,10 @@ router.post('/workers/with-account', async (req, res, next) => {
       if (dupWorker.rowCount && dupWorker.rowCount > 0) throw new AppError('CONFLICT', '该工号已存在', 409);
       // ② 建登录账号（role=worker；账号 id 由 DB uuid 默认生成，accounts.ts:152 同款插入形态）
       const acc = await client.query(
-        `INSERT INTO account_user (tenant_id, username, password_hash, display_name, role, active)
-         VALUES ($1,$2,$3,$4,'worker',true)
-         RETURNING id, username, display_name, role`,
-        [tenantId, b.username, hashPassword(oneTimePassword), b.display_name],
+        `INSERT INTO account_user (tenant_id, username, password_hash, display_name, role, active, phone)
+         VALUES ($1,$2,$3,$4,'worker',true,$5)
+         RETURNING id, username, display_name, role, phone`,
+        [tenantId, b.username, hashPassword(oneTimePassword), b.display_name, b.phone ?? null],
       );
       const account = acc.rows[0];
       // ③ 建业务档案（phone 直写 worker.phone 列，057 迁移已建）

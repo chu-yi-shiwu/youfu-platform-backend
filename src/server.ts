@@ -33,6 +33,7 @@ import monitorRouter from './routes/monitor.js';
 import materialRouter from './routes/material.js';
 import assetRouter from './routes/asset.js';
 import assetStocktakeRouter from './routes/assetStocktake.js';
+import mobileStocktakeRouter from './routes/mobileStocktake.js';
 import assetOpsRouter from './routes/assetOps.js';
 
 import statsRouter from './routes/stats.js';
@@ -248,6 +249,7 @@ app.use('/api/v1/feedback', feedbackRouter);
 app.use('/api/v1/monitor', monitorRouter);
 app.use('/api/v1', materialRouter);
 // 盘点/标签/借还/调拨审批路由必须在 assetRouter 之前：assetRouter 末尾有 `/assets/:id`，否则会被截获。
+app.use('/api/v1', mobileStocktakeRouter);
 app.use('/api/v1', assetStocktakeRouter);
 app.use('/api/v1', assetOpsRouter);
 app.use('/api/v1', assetRouter);

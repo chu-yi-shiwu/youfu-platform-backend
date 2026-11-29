@@ -21,6 +21,7 @@ vi.mock('../db/pool.js', () => ({
 }));
 
 import assetStocktakeRouter from '../routes/assetStocktake.js';
+import mobileStocktakeRouter from '../routes/mobileStocktake.js';
 
 let server: Server;
 let base = '';
@@ -29,7 +30,7 @@ async function req(
   method: string,
   path: string,
   body?: unknown,
-  user: { id: string; name: string; role?: string; mode?: string } = { id: 'u-admin', name: 'admin' },
+  user: { id: string; name: string; role?: string; mode?: string; channel?: string } = { id: 'u-admin', name: 'admin' },
 ) {
   const r = await fetch(base + path, {
     method,
@@ -39,6 +40,7 @@ async function req(
       'x-user-name': user.name,
       'x-user-role': user.role ?? '',
       'x-auth-mode': user.mode ?? '',
+      'x-user-channel': user.channel ?? 'pc',
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -102,6 +104,7 @@ beforeAll(async () => {
       decision_note text,
       created_by text,
       assigned_account_id uuid,
+      assigned_department_id uuid,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
       UNIQUE (tenant_id, code)
@@ -140,8 +143,13 @@ beforeAll(async () => {
       scan_method text,
       scanned_by text,
       scanned_at timestamptz NOT NULL DEFAULT now(),
-      raw jsonb NOT NULL DEFAULT '{}'::jsonb
+      raw jsonb NOT NULL DEFAULT '{}'::jsonb,
+      client_scan_id uuid,
+      channel text
     );
+    CREATE UNIQUE INDEX ux_asset_stocktake_scan_log_client
+      ON asset_stocktake_scan_log (tenant_id, stocktake_id, client_scan_id)
+      WHERE client_scan_id IS NOT NULL;
     CREATE TABLE domain_event (
       id bigserial PRIMARY KEY,
       tenant_id text NOT NULL,
@@ -158,12 +166,33 @@ beforeAll(async () => {
       perm text NOT NULL,
       PRIMARY KEY (tenant_id, role, perm)
     );
+    CREATE TABLE dept (
+      id uuid PRIMARY KEY,
+      tenant_id text NOT NULL,
+      name text NOT NULL,
+      code text,
+      is_default boolean NOT NULL DEFAULT false
+    );
+    CREATE TABLE worker (
+      id text NOT NULL,
+      tenant_id text NOT NULL,
+      account_id uuid,
+      department_id uuid,
+      active boolean NOT NULL DEFAULT true,
+      PRIMARY KEY (tenant_id, id)
+    );
     CREATE TABLE account_user (
       id uuid PRIMARY KEY,
       tenant_id text NOT NULL,
       username text NOT NULL,
       active boolean NOT NULL DEFAULT true
     );
+    INSERT INTO dept (id, tenant_id, name) VALUES
+      ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', '${T}', '后勤设备科'),
+      ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', '${T}', 'ICU');
+    INSERT INTO worker (id, tenant_id, account_id, department_id, active) VALUES
+      ('HQ001', '${T}', '${W1}', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', true),
+      ('HQ002', '${T}', '${W2}', 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', true);
     INSERT INTO account_user (id, tenant_id, username, active)
       VALUES ('${W1}', '${T}', 'uat_worker1', true),
              ('${W2}', '${T}', 'uat_worker2', true);
@@ -187,11 +216,13 @@ beforeAll(async () => {
       userId: req.header('x-user-id') || 'u-admin',
       username: req.header('x-user-name') || 'admin',
       role: req.header('x-user-role') || 'admin',
+      channel: (req.header('x-user-channel') || 'pc') as any,
       authMode,
       requestId: 'test-stocktake',
     };
     next();
   });
+  app.use('/api/v1', mobileStocktakeRouter);
   app.use('/api/v1', assetStocktakeRouter);
   app.use(errorMiddleware);
   await new Promise<void>((resolve) => {
@@ -411,11 +442,13 @@ describe('asset stocktake + tag lifecycle', () => {
     const planId = created.json.item.id;
     await req('POST', `/assets/stocktakes/${planId}/start`);
     await db.query(
-      `INSERT INTO role_permission (tenant_id, role, perm) VALUES ($1,'worker','asset.stocktake.execute')`,
+      `INSERT INTO role_permission (tenant_id, role, perm)
+       VALUES ($1,'worker','asset.stocktake.execute')
+       ON CONFLICT DO NOTHING`,
       [T],
     );
 
-    const worker = { id: 'u-worker', name: 'worker', role: 'worker', mode: 'prod' };
+    const worker = { id: W1, name: 'worker1', role: 'worker', mode: 'prod' };
     const scan = await req('POST', `/assets/stocktakes/${planId}/scan`, { code: 'AST-ASSET-A1' }, worker);
     expect(scan.status).toBe(200);
 
@@ -436,7 +469,9 @@ describe('asset stocktake + tag lifecycle', () => {
 
   it('指定执行人后：其他 worker 扫码 403，指定账号/admin 可扫', async () => {
     await db.query(
-      `INSERT INTO role_permission (tenant_id, role, perm) VALUES ($1,'worker','asset.stocktake.execute')`,
+      `INSERT INTO role_permission (tenant_id, role, perm)
+       VALUES ($1,'worker','asset.stocktake.execute')
+       ON CONFLICT DO NOTHING`,
       [T],
     );
     const created = await req('POST', '/assets/stocktakes', {
@@ -468,5 +503,114 @@ describe('asset stocktake + tag lifecycle', () => {
     expect(admin.status).toBe(200);
 
     await db.query(`DELETE FROM role_permission WHERE tenant_id=$1 AND role='worker'`, [T]);
+  });
+
+  it('渠道守卫：PC 管理接口拒绝 h5 token；移动接口拒绝 pc token', async () => {
+    const created = await req('POST', '/assets/stocktakes', {
+      name: '渠道守卫盘点',
+      scope: { type: 'all' },
+    });
+    expect(created.status).toBe(201);
+    const workerH5 = { id: W1, name: 'worker1', role: 'worker', mode: 'prod', channel: 'h5' };
+
+    const pcByH5 = await req('GET', `/assets/stocktakes/${created.json.item.id}`, undefined, workerH5);
+    expect(pcByH5.status).toBe(403);
+
+    const mobileByPc = await req('GET', '/mobile/stocktakes', undefined, {
+      id: 'u-admin', name: 'admin', role: 'admin', mode: 'prod', channel: 'pc',
+    });
+    expect(mobileByPc.status).toBe(403);
+  });
+
+  it('移动盘点可见性：指定账号 > 指定科室 > 租户级', async () => {
+    await db.query(
+      `INSERT INTO role_permission (tenant_id, role, perm)
+       VALUES ($1,'worker','asset.stocktake.execute')
+       ON CONFLICT DO NOTHING`,
+      [T],
+    );
+    const mk = async (name: string, extra: Record<string, unknown>) => {
+      const r = await req('POST', '/assets/stocktakes', {
+        name, scope: { type: 'department', value: 'ICU' }, ...extra,
+      });
+      expect(r.status).toBe(201);
+      await req('POST', `/assets/stocktakes/${r.json.item.id}/start`);
+      return r.json.item.id as string;
+    };
+    const personal = await mk('个人计划', { assigned_username: 'uat_worker1' });
+    const deptPlan = await mk('科室计划', {
+      assigned_department_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+    });
+    const open = await mk('全员计划', {});
+
+    const w1 = { id: W1, name: 'worker1', role: 'worker', mode: 'prod', channel: 'h5' };
+    const w2 = { id: W2, name: 'worker2', role: 'worker', mode: 'prod', channel: 'h5' };
+    const list = async (u: any) => {
+      const r = await req('GET', '/mobile/stocktakes?limit=100', undefined, u);
+      expect(r.status).toBe(200);
+      return (r.json.items as any[]).map((x) => x.id);
+    };
+    const w1Ids = await list(w1);
+    const w2Ids = await list(w2);
+    expect(w1Ids).toContain(personal);
+    expect(w1Ids).toContain(deptPlan);
+    expect(w1Ids).toContain(open);
+    expect(w2Ids).not.toContain(personal);
+    expect(w2Ids).not.toContain(deptPlan);
+    expect(w2Ids).toContain(open);
+
+    const denied = await req('GET', `/mobile/stocktakes/${personal}`, undefined, w2);
+    expect(denied.status).toBe(404);
+
+    const detail = await req('GET', `/mobile/stocktakes/${personal}`, undefined, w1);
+    expect(detail.status).toBe(200);
+    expect(detail.json.item.assigned_username).toBe('uat_worker1');
+  });
+
+  it('移动扫码 client_scan_id 幂等：重试不重复写流水', async () => {
+    await db.query(
+      `INSERT INTO role_permission (tenant_id, role, perm)
+       VALUES ($1,'worker','asset.stocktake.execute')
+       ON CONFLICT DO NOTHING`,
+      [T],
+    );
+    const created = await req('POST', '/assets/stocktakes', {
+      name: '幂等盘点',
+      scope: { type: 'department', value: 'ICU' },
+    });
+    const planId = created.json.item.id;
+    await req('POST', `/assets/stocktakes/${planId}/start`);
+    const w1 = { id: W1, name: 'worker1', role: 'worker', mode: 'prod', channel: 'h5' };
+    const cid = '99999999-9999-4999-8999-999999999999';
+
+    const first = await req('POST', `/mobile/stocktakes/${planId}/scan`, {
+      code: 'AST-ASSET-A1', client_scan_id: cid,
+    }, w1);
+    expect(first.status).toBe(200);
+    expect(first.json.duplicate).not.toBe(true);
+
+    const second = await req('POST', `/mobile/stocktakes/${planId}/scan`, {
+      code: 'AST-ASSET-A1', client_scan_id: cid,
+    }, w1);
+    expect(second.status).toBe(200);
+    expect(second.json.duplicate).toBe(true);
+    expect(second.json.item.id).toBe(first.json.item.id);
+
+    const cid2 = '88888888-8888-4888-8888-888888888888';
+    const batch = await req('POST', `/mobile/stocktakes/${planId}/scan-batch`, {
+      items: [
+        { code: 'AST-ASSET-A2', client_scan_id: cid2 },
+        { code: 'AST-ASSET-A2', client_scan_id: cid2 },
+      ],
+    }, w1);
+    expect(batch.status).toBe(200);
+    expect(batch.json.results[1].duplicate).toBe(true);
+
+    const logs = await db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM asset_stocktake_scan_log
+        WHERE tenant_id=$1 AND stocktake_id=$2`,
+      [T, planId],
+    );
+    expect(logs.rows[0].n).toBe(2); // A1 一次 + A2 一次；重复 client_scan_id 不落第二条
   });
 });
