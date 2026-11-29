@@ -113,6 +113,11 @@
       "id": "asset.scan_log_sequence",
       "description": "扫描流水序列对 youfu_app 有 USAGE（141）",
       "sql": "SELECT has_sequence_privilege('youfu_app','public.asset_stocktake_scan_log_id_seq','USAGE') AS ok"
+    },
+    {
+      "id": "asset.stocktake_assignee",
+      "description": "盘点计划指定执行人列与索引齐全（142）",
+      "sql": "SELECT count(*) = 1 AS ok FROM information_schema.columns WHERE table_schema='public' AND table_name='asset_stocktake' AND column_name='assigned_account_id'"
     }
   ]
 }

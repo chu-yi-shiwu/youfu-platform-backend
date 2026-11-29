@@ -13,6 +13,8 @@ const T = 't-stocktake';
 const A1 = '11111111-1111-4111-8111-111111111111';
 const A2 = '22222222-2222-4222-8222-222222222222';
 const A3 = '33333333-3333-4333-8333-333333333333';
+const W1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const W2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 vi.mock('../db/pool.js', () => ({
   withTenantClient: async (_tenantId: string, fn: (client: unknown) => unknown) => fn(db),
@@ -99,6 +101,7 @@ beforeAll(async () => {
       decided_by text,
       decision_note text,
       created_by text,
+      assigned_account_id uuid,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
       UNIQUE (tenant_id, code)
@@ -155,6 +158,15 @@ beforeAll(async () => {
       perm text NOT NULL,
       PRIMARY KEY (tenant_id, role, perm)
     );
+    CREATE TABLE account_user (
+      id uuid PRIMARY KEY,
+      tenant_id text NOT NULL,
+      username text NOT NULL,
+      active boolean NOT NULL DEFAULT true
+    );
+    INSERT INTO account_user (id, tenant_id, username, active)
+      VALUES ('${W1}', '${T}', 'uat_worker1', true),
+             ('${W2}', '${T}', 'uat_worker2', true);
   `);
   await db.query(
     `INSERT INTO asset (id, tenant_id, asset_no, name, location, department, financial_category, status, responsible_user, qr_code)
@@ -418,6 +430,42 @@ describe('asset stocktake + tag lifecycle', () => {
 
     const create = await req('POST', '/assets/stocktakes', { name: 'worker 不能建', scope: { type: 'all' } }, worker);
     expect(create.status).toBe(403);
+
+    await db.query(`DELETE FROM role_permission WHERE tenant_id=$1 AND role='worker'`, [T]);
+  });
+
+  it('指定执行人后：其他 worker 扫码 403，指定账号/admin 可扫', async () => {
+    await db.query(
+      `INSERT INTO role_permission (tenant_id, role, perm) VALUES ($1,'worker','asset.stocktake.execute')`,
+      [T],
+    );
+    const created = await req('POST', '/assets/stocktakes', {
+      name: '指定执行人盘点',
+      scope: { type: 'department', value: 'ICU' },
+      assigned_username: 'uat_worker1',
+    });
+    expect(created.status).toBe(201);
+    const planId = created.json.item.id;
+    expect(created.json.item.assigned_account_id).toBe(W1);
+    await req('POST', `/assets/stocktakes/${planId}/start`);
+
+    const detail = await req('GET', `/assets/stocktakes/${planId}`);
+    expect(detail.json.item.assigned_username).toBe('uat_worker1');
+
+    const other = await req(
+      'POST', `/assets/stocktakes/${planId}/scan`, { code: 'AST-ASSET-A1' },
+      { id: W2, name: 'worker2', role: 'worker', mode: 'prod' },
+    );
+    expect(other.status).toBe(403);
+
+    const assigned = await req(
+      'POST', `/assets/stocktakes/${planId}/scan`, { code: 'AST-ASSET-A1' },
+      { id: W1, name: 'worker1', role: 'worker', mode: 'prod' },
+    );
+    expect(assigned.status).toBe(200);
+
+    const admin = await req('POST', `/assets/stocktakes/${planId}/scan`, { code: 'AST-ASSET-A1' });
+    expect(admin.status).toBe(200);
 
     await db.query(`DELETE FROM role_permission WHERE tenant_id=$1 AND role='worker'`, [T]);
   });

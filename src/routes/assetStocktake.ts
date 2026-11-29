@@ -13,7 +13,7 @@ import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import { withTenantClient } from '../db/pool.js';
 import { AppError } from '../middleware/error.js';
-import { requireAnyPermission, requirePermission } from '../middleware/role.js';
+import { isAdmin, requireAnyPermission, requirePermission } from '../middleware/role.js';
 import { emitDomainEvent } from '../db/eventBus.js';
 import { requireModuleWrites } from '../middleware/moduleGuard.js';
 import { csvHeader, csvRowLine, type CsvField } from '../services/csvUtil.js';
@@ -39,6 +39,8 @@ const createSchema = z.object({
   name: z.string().trim().min(1).max(200),
   scope: scopeSchema,
   note: z.string().trim().max(1000).optional(),
+  // 可选指定执行人账号（username）；留空 = 现有租户级“有执行权限即可扫码”。
+  assigned_username: z.string().trim().max(64).optional(),
 });
 
 const scanSchema = z.object({
@@ -94,6 +96,14 @@ async function getPlan(client: PoolClient, tenantId: string, id: string, forUpda
   );
   if (r.rowCount === 0) throw new AppError('NOT_FOUND', 'stocktake not found', 404);
   return r.rows[0];
+}
+
+/** 指定执行人后，只有该账号或 admin 能扫码；留空保持现有租户级行为。 */
+function assertStocktakeAssignee(plan: any, auth: any): void {
+  if (!plan.assigned_account_id) return;
+  if (auth?.userId && String(auth.userId) === String(plan.assigned_account_id)) return;
+  if (isAdmin(auth?.role)) return;
+  throw new AppError('FORBIDDEN', '该盘点已指定执行人，当前账号不能扫码', 403);
 }
 
 async function statsFor(client: PoolClient, tenantId: string, id: string) {
@@ -437,7 +447,7 @@ router.get('/assets/stocktakes', async (req, res, next) => {
     const tenantId = res.locals.auth.tenantId;
     const items = await withTenantClient(tenantId, async (client) => {
       const r = await client.query(
-        `SELECT s.*,
+        `SELECT s.*, au.username AS assigned_username,
                 COALESCE(x.total,0)::int AS total,
                 COALESCE(x.pending,0)::int AS pending,
                 COALESCE(x.normal,0)::int AS normal,
@@ -446,6 +456,7 @@ router.get('/assets/stocktakes', async (req, res, next) => {
                 COALESCE(x.mismatch,0)::int AS mismatch,
                 COALESCE(x.scanned,0)::int AS scanned
            FROM asset_stocktake s
+           LEFT JOIN account_user au ON au.id=s.assigned_account_id AND au.tenant_id=s.tenant_id
            LEFT JOIN (
              SELECT stocktake_id,
                     count(*)::int AS total,
@@ -476,10 +487,22 @@ router.post('/assets/stocktakes', async (req, res, next) => {
     const b = createSchema.parse(req.body);
     const item = await withTenantClient(tenantId, async (client) => {
       await requirePermission(auth, client, 'asset.manage');
+      let assignedAccountId: string | null = null;
+      if (b.assigned_username) {
+        const a = await client.query(
+          `SELECT id FROM account_user WHERE tenant_id=$1 AND username=$2 AND active=true LIMIT 1`,
+          [tenantId, b.assigned_username],
+        );
+        if (a.rowCount === 0) {
+          throw new AppError('BAD_PARAM', `指定执行人不存在或未启用：${b.assigned_username}`, 400);
+        }
+        assignedAccountId = a.rows[0].id;
+      }
       const r = await client.query(
-        `INSERT INTO asset_stocktake (tenant_id, code, name, scope_type, scope, status, created_by)
-         VALUES ($1,$2,$3,$4,$5,'draft',$6) RETURNING *`,
-        [tenantId, stocktakeCode(), b.name, b.scope.type, JSON.stringify(b.scope), actorOf(auth)],
+        `INSERT INTO asset_stocktake
+           (tenant_id, code, name, scope_type, scope, status, created_by, assigned_account_id)
+         VALUES ($1,$2,$3,$4,$5,'draft',$6,$7) RETURNING *`,
+        [tenantId, stocktakeCode(), b.name, b.scope.type, JSON.stringify(b.scope), actorOf(auth), assignedAccountId],
       );
       return r.rows[0];
     });
@@ -492,6 +515,14 @@ router.get('/assets/stocktakes/:id', async (req, res, next) => {
     const tenantId = res.locals.auth.tenantId;
     const out = await withTenantClient(tenantId, async (client) => {
       const plan = await getPlan(client, tenantId, req.params.id);
+      let assignedUsername: string | null = null;
+      if (plan.assigned_account_id) {
+        const a = await client.query(
+          `SELECT username FROM account_user WHERE tenant_id=$1 AND id=$2 LIMIT 1`,
+          [tenantId, plan.assigned_account_id],
+        );
+        assignedUsername = a.rows[0]?.username ?? null;
+      }
       const stats = await statsFor(client, tenantId, req.params.id);
       const items = (await client.query(
         `SELECT * FROM asset_stocktake_item
@@ -500,7 +531,7 @@ router.get('/assets/stocktakes/:id', async (req, res, next) => {
           LIMIT 5000`,
         [tenantId, req.params.id],
       )).rows;
-      return { ...plan, stats, items };
+      return { ...plan, assigned_username: assignedUsername, stats, items };
     });
     return res.json({ ok: true, code: 0, item: out });
   } catch (e) { next(e); }
@@ -551,6 +582,7 @@ router.post('/assets/stocktakes/:id/scan', async (req, res, next) => {
     const out = await withTenantClient(tenantId, async (client) => {
       await requireAnyPermission(auth, client, ['asset.manage', 'asset.stocktake.execute']);
       const plan = await getPlan(client, tenantId, req.params.id, true);
+      assertStocktakeAssignee(plan, auth);
       const result = await processScan(client, tenantId, plan, b, actorOf(auth));
       const stats = await statsFor(client, tenantId, plan.id);
       return { ...result, stats };
@@ -571,6 +603,7 @@ router.post('/assets/stocktakes/:id/scan-batch', async (req, res, next) => {
     const out = await withTenantClient(tenantId, async (client) => {
       await requireAnyPermission(auth, client, ['asset.manage', 'asset.stocktake.execute']);
       const plan = await getPlan(client, tenantId, req.params.id, true);
+      assertStocktakeAssignee(plan, auth);
       // 一次预加载资产/标签/盘点明细；逐条仍走 processScan，流水最后合并成一条 INSERT。
       const cache = await preloadScanCache(client, tenantId, plan.id, b.items);
       const logs: ScanLogRow[] = [];

@@ -100,7 +100,7 @@ async function setup() {
     [TENANT],
   );
   const accounts = {};
-  for (const [u, role] of [['perm_admin', 'admin'], ['perm_admin2', 'admin'], ['perm_operator', 'operator'], ['perm_worker', 'worker']]) {
+  for (const [u, role] of [['perm_admin', 'admin'], ['perm_admin2', 'admin'], ['perm_operator', 'operator'], ['perm_worker', 'worker'], ['perm_worker2', 'worker']]) {
     const acc = await db.query(
       `INSERT INTO account_user (tenant_id,username,password_hash,display_name,role,active)
        VALUES ($1,$2,$3,$4,$5,true) RETURNING id`,
@@ -136,6 +136,7 @@ async function setup() {
     admin2: token('perm_admin2', 'admin'),
     operator: token('perm_operator', 'operator'),
     worker: token('perm_worker', 'worker'),
+    worker2: token('perm_worker2', 'worker'),
     workerId: accounts.perm_worker,
   };
 }
@@ -196,6 +197,19 @@ async function main() {
   const approve = await request('POST', `/assets/stocktakes/${planId}/approve`, {}, ctx.admin2);
   const a2After = await request('GET', `/assets/${a2?.id}`, undefined, ctx.admin);
   check('admin2 审批，位置差异写回', expect(submitted, 200) && expect(approve, 200) && a2After.body?.item?.location === '4F ICU', `${submitted.status}/${approve.status} loc=${a2After.body?.item?.location}`);
+
+  // 1.1) 指定执行人：其他 worker 403，指定 worker/admin 可扫
+  const assignedPlan = await request('POST', '/assets/stocktakes', {
+    name: `UAT指定执行人-${RUN}`, scope: { type: 'department', value: 'ICU' },
+    assigned_username: 'perm_worker',
+  }, ctx.admin);
+  const assignedPlanId = assignedPlan.body?.item?.id;
+  await request('POST', `/assets/stocktakes/${assignedPlanId}/start`, undefined, ctx.admin);
+  const otherScan = await request('POST', `/assets/stocktakes/${assignedPlanId}/scan`, { code: a1?.asset_no }, ctx.worker2);
+  const assignedScan = await request('POST', `/assets/stocktakes/${assignedPlanId}/scan`, { code: a1?.asset_no }, ctx.worker);
+  const adminScan = await request('POST', `/assets/stocktakes/${assignedPlanId}/scan`, { code: a1?.asset_no }, ctx.admin);
+  const assignedDetail = await request('GET', `/assets/stocktakes/${assignedPlanId}`, undefined, ctx.admin);
+  check('指定执行人：其他 worker 403，指定 worker/admin 200', expect(assignedPlan, 201) && expect(otherScan, 403) && expect(assignedScan, 200) && expect(adminScan, 200) && assignedDetail.body?.item?.assigned_username === 'perm_worker', `${assignedPlan.status}/${otherScan.status}/${assignedScan.status}/${adminScan.status} by=${assignedDetail.body?.item?.assigned_username}`);
 
   // 2) 借出：operator 可借出/归还；worker 无权限；调拨审批仍 admin
   const loan = await request('POST', `/assets/${a1?.id}/loan`, { borrower_name: 'UAT借用人' }, ctx.operator);
