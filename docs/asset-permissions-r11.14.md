@@ -1,0 +1,74 @@
+# 资产执行权限拆分 r11.14（2026-11-29）
+
+## 1. 目标
+
+r11.12/r11.13 审查确认：所有资产写操作仍要求 `asset.manage`（默认仅 admin），
+operator/worker 无法在现场盘点扫码或办理借出。直接放宽 `asset.manage` 会把建档、
+审批、调拨一起放开，属于错误粒度。
+
+本版只拆“执行面”，不改变管理面和审批权：
+
+| 权限点 | 覆盖动作 | 默认授予 |
+| --- | --- | --- |
+| `asset.stocktake.execute` | 盘点扫码、批量导入实际值 | 无（opt-in） |
+| `asset.loan.execute` | 借出、归还、取消借出 | 无（opt-in） |
+| `asset.manage` | 盘点创建/启动/提交/修正/审批/导出；调拨申请/审批/接收 | admin（隐式） |
+
+`asset.scan` 继续用于工单侧资产扫码查询，语义不变。
+
+## 2. 后端
+
+- `POST /assets/stocktakes/:id/scan`、`/scan-batch`：
+  `requireAnyPermission(['asset.manage','asset.stocktake.execute'])`。
+- `POST /assets/:id/loan`、`/assets/loans/:id/return`、`/assets/loans/:id/cancel`：
+  `requireAnyPermission(['asset.manage','asset.loan.execute'])`。
+- 盘点 `PATCH item`、`submit`、`approve`、`reject`、`cancel`、`create`、`start`、`export`
+  仍 `asset.manage`；调拨所有写操作仍 `asset.manage`。
+- 审批“创建人不能审批自己”不变；权限与 maker-checker 是两层独立门。
+
+权限定义在 `src/middleware/role.ts`，`defaults: []`。租户管理员在「账号权限」矩阵
+按角色授予；未授予时行为与 r11.13 完全一致，不存在隐式扩权。
+
+## 3. 前端
+
+- `AssetStocktakePage`：`canScan = asset.manage || asset.stocktake.execute`。
+  - 有 `asset.stocktake.execute`：显示“扫码录入 / 扫码编号录入 / 批量导入标签”；
+  - 不显示“新建盘点 / 启动 / 提交 / 审批 / 修正”。
+- `AssetOperationsPage`：`canLoan = asset.manage || asset.loan.execute`。
+  - 有 `asset.loan.execute`：显示“借出资产 / 归还 / 取消”；
+  - 调拨审批/接收仍按 `asset.manage` 显示。
+- 页面入口仍由 `asset.scan` 控制；现场角色通常已有 `asset.scan`（默认 operator/dispatcher/worker），
+  只需额外授予执行权限点。
+
+## 4. 测试
+
+- `assetStocktake.pglite.test.ts`：worker + `asset.stocktake.execute` 可扫码，但修正/审批/新建均 403。
+- `assetOps.pglite.test.ts`：operator + `asset.loan.execute` 可借出/归还，但调拨审批 403；worker 无权限借出 403。
+- `AssetStocktakePage.test.tsx`：仅有执行权限时，扫码/批量按钮可见，新建/提交/修正不可见。
+- 后端全量、前端全量见 release baseline。
+
+## 5. 配置示例
+
+租户管理员在「账号权限」中给 `worker` 授予：
+
+```text
+asset.scan
+asset.stocktake.execute
+```
+
+给 `operator` 授予：
+
+```text
+asset.scan
+asset.stocktake.execute
+asset.loan.execute
+```
+
+不要授予 `asset.manage`，否则会把建档/审批/调拨一起放开。
+
+## 6. 边界
+
+- 本版不新增数据库迁移；`role_permission` 表已有租户覆盖能力。
+- 未授予执行权限的租户保持 r11.13 行为。
+- 现场仍建议保留审批人独立账号，避免执行人与审批人同一人。
+- RFID 硬件、小程序盘点/离线、`scan-batch` 批量化仍未做。

@@ -3,15 +3,17 @@
 // 为什么单独一个 router：asset.ts 末尾有 `/assets/:id`，如果把 `/assets/stocktakes`
 // 追加在它后面，会被 `:id=stocktakes` 先截获。此 router 在 server.ts 中挂载在 assetRouter 之前。
 //
-// 权限：盘点创建/启动/扫码/提交/审批统一复用 `asset.manage`；审批额外强制“创建人不能审批自己”。
-// 这样不新增角色迁移，但保留 maker-checker。后续要拆 execute/approve 权限点可在此收口。
+// 权限：
+//   - 创建/启动/提交/审批/修正/导出：asset.manage（管理面，审批强制 maker-checker）；
+//   - 扫码/批量导入：asset.manage 或 asset.stocktake.execute（执行面，默认不授予，租户可配置）。
+// 拆分只影响“谁能录实际值”，不改变审批权；审批仍要求 asset.manage。
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import { withTenantClient } from '../db/pool.js';
 import { AppError } from '../middleware/error.js';
-import { requirePermission } from '../middleware/role.js';
+import { requireAnyPermission, requirePermission } from '../middleware/role.js';
 import { emitDomainEvent } from '../db/eventBus.js';
 import { requireModuleWrites } from '../middleware/moduleGuard.js';
 import { csvHeader, csvRowLine, type CsvField } from '../services/csvUtil.js';
@@ -386,7 +388,7 @@ router.post('/assets/stocktakes/:id/scan', async (req, res, next) => {
     const tenantId = auth.tenantId;
     const b = scanSchema.parse(req.body);
     const out = await withTenantClient(tenantId, async (client) => {
-      await requirePermission(auth, client, 'asset.manage');
+      await requireAnyPermission(auth, client, ['asset.manage', 'asset.stocktake.execute']);
       const plan = await getPlan(client, tenantId, req.params.id, true);
       const result = await processScan(client, tenantId, plan, b, actorOf(auth));
       const stats = await statsFor(client, tenantId, plan.id);
@@ -406,7 +408,7 @@ router.post('/assets/stocktakes/:id/scan-batch', async (req, res, next) => {
       scan_method: z.enum(SCAN_METHODS).optional(),
     }).parse(req.body);
     const out = await withTenantClient(tenantId, async (client) => {
-      await requirePermission(auth, client, 'asset.manage');
+      await requireAnyPermission(auth, client, ['asset.manage', 'asset.stocktake.execute']);
       const plan = await getPlan(client, tenantId, req.params.id, true);
       const results: Array<{ kind: 'asset' | 'surplus'; item: any }> = [];
       for (const raw of b.items) {

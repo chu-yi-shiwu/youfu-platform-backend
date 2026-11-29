@@ -1,12 +1,13 @@
 // 资产借还 + 调拨审批（2026-11-29）。
 // 调拨创建仍复用 POST /assets/:id/transfer（语义改为创建申请），本 router 负责列表/审批/接收。
-// 所有写操作沿用 asset.manage；审批强制“申请人不能审批自己”。
+// 权限：借出/归还/取消 = asset.manage 或 asset.loan.execute（执行面，默认不授予）；
+//       调拨申请/审批/接收 = asset.manage；审批强制“申请人不能审批自己”。
 import { Router } from 'express';
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import { withTenantClient } from '../db/pool.js';
 import { AppError } from '../middleware/error.js';
-import { requirePermission } from '../middleware/role.js';
+import { requireAnyPermission, requirePermission } from '../middleware/role.js';
 import { emitDomainEvent } from '../db/eventBus.js';
 import { requireModuleWrites } from '../middleware/moduleGuard.js';
 
@@ -78,7 +79,7 @@ router.post('/assets/:id/loan', async (req, res, next) => {
     const b = loanSchema.parse(req.body);
     const dueAt = parseDueDate(b.due_at);
     const item = await withTenantClient(tenantId, async (client) => {
-      await requirePermission(auth, client, 'asset.manage');
+      await requireAnyPermission(auth, client, ['asset.manage', 'asset.loan.execute']);
       const asset = await requireAsset(client, tenantId, req.params.id);
       if (asset.status === 'disposed') throw new AppError('CONFLICT', '已处置资产不能借出', 409);
       // 借出与调拨是互斥的保管状态：有待审批/待接收调拨时先完成或取消，避免重复交接。
@@ -122,7 +123,7 @@ router.post('/assets/loans/:id/return', async (req, res, next) => {
       note: z.string().trim().max(500).optional(),
     }).parse(req.body ?? {});
     const item = await withTenantClient(tenantId, async (client) => {
-      await requirePermission(auth, client, 'asset.manage');
+      await requireAnyPermission(auth, client, ['asset.manage', 'asset.loan.execute']);
       const cur = await client.query(
         `SELECT * FROM asset_loan WHERE id=$1 AND tenant_id=$2 AND status='borrowed' FOR UPDATE`,
         [req.params.id, tenantId],
@@ -150,7 +151,7 @@ router.post('/assets/loans/:id/cancel', async (req, res, next) => {
     const auth = res.locals.auth;
     const tenantId = auth.tenantId;
     const item = await withTenantClient(tenantId, async (client) => {
-      await requirePermission(auth, client, 'asset.manage');
+      await requireAnyPermission(auth, client, ['asset.manage', 'asset.loan.execute']);
       const cur = await client.query(
         `SELECT * FROM asset_loan WHERE id=$1 AND tenant_id=$2 AND status='borrowed' FOR UPDATE`,
         [req.params.id, tenantId],

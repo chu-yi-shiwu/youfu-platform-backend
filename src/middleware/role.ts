@@ -103,6 +103,12 @@ export const PERM_DEFS = {
   'inspect.view': { label: '巡检查看', defaults: ['operator', 'dispatcher', 'reviewer', 'service_desk'] },
   'inspect.execute': { label: '巡检执行', defaults: ['operator', 'dispatcher', 'worker'] },
   'asset.scan': { label: '资产扫码', defaults: ['operator', 'dispatcher', 'worker'] },
+  // 2026-11-29 资产执行面拆分（opt-in，默认不授予）：
+  //   - stocktake.execute：盘点扫码/批量导入实际值；审批仍 asset.manage；
+  //   - loan.execute：借出/归还/取消；调拨审批仍 asset.manage。
+  // 默认留空 = 不改变任何既有角色的权限面；租户管理员在账号权限矩阵按需授予。
+  'asset.stocktake.execute': { label: '盘点执行', defaults: [] },
+  'asset.loan.execute': { label: '借出执行', defaults: [] },
   'optimize.tune': { label: '优化调参', defaults: [] },
   // 批次三 卡4：结算三凭证（读列表/详情/导出 = settlement.read；建/改/删/确认 = settlement.edit）
   'settlement.read': { label: '结算查看', defaults: [] },

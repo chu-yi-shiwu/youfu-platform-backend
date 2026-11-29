@@ -39,7 +39,12 @@ POST /assets/transfer-requests/:id/receive
 POST /assets/transfer-requests/:id/cancel
 ```
 
-权限：统一 `asset.manage`；调拨审批强制“申请人不能审批自己”。
+权限（r11.14 起）：
+- 借出/归还/取消借出：`asset.manage` 或 `asset.loan.execute`（opt-in，默认不授予）；
+- 调拨申请/审批/接收/取消：`asset.manage`；
+- 调拨审批强制“申请人不能审批自己”。
+
+租户管理员在权限矩阵按角色授予 `asset.loan.execute`；不要授予 `asset.manage`，否则建档/调拨/盘点审批会一起放开。
 
 ## 4. 关键行为
 
@@ -83,3 +88,11 @@ POST /assets/transfer-requests/:id/cancel
 - 前端借出资产选择器禁用“借出中”资产；调拨弹窗对借出中资产给出警示并禁用提交。
 
 测试：`assetOps.pglite.test.ts` 新增位置漂移、已处置、审批后并发借出三类接收 409；`assetEventText.test.ts` 覆盖调拨 from/to 与事件标签。
+
+## 8. r11.14 权限拆分（2026-11-29）
+
+- 新增 opt-in 权限 `asset.loan.execute`（默认不授予）：借出/归还/取消借出可单独授权给 operator；
+- 调拨申请/审批/接收/取消仍要求 `asset.manage`；
+- 前端借出页按 `asset.manage || asset.loan.execute` 显示借出/归还/取消，调拨审批仍按 `asset.manage`；
+- 测试：operator + `asset.loan.execute` 可借出/归还，但调拨审批 403；worker 无权限借出 403；
+- 不新增数据库迁移；`role_permission` 已有租户覆盖能力。

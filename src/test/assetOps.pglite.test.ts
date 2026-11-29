@@ -24,13 +24,20 @@ import assetRouter from '../routes/asset.js';
 let server: Server;
 let base = '';
 
-async function req(method: string, path: string, body?: unknown, user = { id: 'u-admin', name: 'admin' }) {
+async function req(
+  method: string,
+  path: string,
+  body?: unknown,
+  user: { id: string; name: string; role?: string; mode?: string } = { id: 'u-admin', name: 'admin' },
+) {
   const r = await fetch(base + path, {
     method,
     headers: {
       'Content-Type': 'application/json',
       'x-user-id': user.id,
       'x-user-name': user.name,
+      'x-user-role': user.role ?? '',
+      'x-auth-mode': user.mode ?? '',
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -106,6 +113,12 @@ beforeAll(async () => {
       payload jsonb NOT NULL DEFAULT '{}'::jsonb,
       created_at timestamptz NOT NULL DEFAULT now()
     );
+    CREATE TABLE role_permission (
+      tenant_id text NOT NULL,
+      role text NOT NULL,
+      perm text NOT NULL,
+      PRIMARY KEY (tenant_id, role, perm)
+    );
     INSERT INTO asset (id, tenant_id, asset_no, name, location, department, status, financial_category)
       VALUES
         ('${A1}', '${T}', 'ASSET-A1', '呼吸机', '3F ICU', 'ICU', 'in_use', '医疗设备'),
@@ -117,12 +130,13 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use((req, res, next) => {
+    const authMode = req.header('x-auth-mode') === 'prod' ? 'prod' : 'dev';
     res.locals.auth = {
       tenantId: T,
       userId: req.header('x-user-id') || 'u-admin',
       username: req.header('x-user-name') || 'admin',
-      role: 'admin',
-      authMode: 'dev',
+      role: req.header('x-user-role') || 'admin',
+      authMode,
       requestId: 'test-asset-ops',
     };
     next();
@@ -315,5 +329,33 @@ describe('asset loan and transfer approval', () => {
     } finally {
       (db as any).query = originalQuery;
     }
+  });
+
+  it('权限拆分：asset.loan.execute 可借出/归还，但不能审批调拨', async () => {
+    const transfer = await req('POST', `/assets/${A3}/transfer`, { location: '4F ICU' });
+    expect(transfer.status).toBe(200);
+    await db.query(
+      `INSERT INTO role_permission (tenant_id, role, perm) VALUES ($1,'operator','asset.loan.execute')`,
+      [T],
+    );
+
+    const denied = await req(
+      'POST', `/assets/${A2}/loan`, { borrower_name: 'worker 无权限' },
+      { id: 'u-worker', name: 'worker', role: 'worker', mode: 'prod' },
+    );
+    expect(denied.status).toBe(403);
+
+    const operator = { id: 'u-operator', name: 'operator', role: 'operator', mode: 'prod' };
+    const loan = await req('POST', `/assets/${A2}/loan`, { borrower_name: 'operator 借出' }, operator);
+    expect(loan.status).toBe(201);
+
+    const approve = await req('POST', `/assets/transfer-requests/${transfer.json.item.id}/approve`, {}, operator);
+    expect(approve.status).toBe(403);
+
+    const returned = await req('POST', `/assets/loans/${loan.json.item.id}/return`, {}, operator);
+    expect(returned.status).toBe(200);
+
+    await db.query(`DELETE FROM role_permission WHERE tenant_id=$1 AND role='operator'`, [T]);
+    await req('POST', `/assets/transfer-requests/${transfer.json.item.id}/cancel`);
   });
 });

@@ -59,7 +59,12 @@ DELETE /assets/tags/:tagId
 GET    /assets/by-tag?tag=
 ```
 
-权限：写操作复用 `asset.manage`；审批额外强制 maker-checker。模块门禁沿用 `asset`。
+权限（r11.14 起）：
+- 扫码/批量导入：`asset.manage` 或 `asset.stocktake.execute`；
+- 创建/启动/提交/修正/审批/驳回/取消/导出：`asset.manage`；
+- 审批额外强制 maker-checker。模块门禁沿用 `asset`。
+
+`asset.stocktake.execute` 默认不授予（opt-in），租户管理员在权限矩阵按角色配置。
 
 ## 4. 前端
 
@@ -92,7 +97,7 @@ GET    /assets/by-tag?tag=
 
 - 盘点入口仍只有 PC 端；小程序盘点任务、扫码、弱网离线队列未做。现场床边盘点需要后续补移动端。
 - `scan-batch` 单次最多 500 条，但仍是逐条 `processScan`（每条多次 SQL）。UHF 试点前如果单次读标签经常超过 200 条，应先做批量解析/批量 upsert，否则会拖长事务。
-- 盘点写操作仍统一 `asset.manage`；现场执行与审批权限拆分需产品确认后单独做，不能靠前端隐藏按钮。
+- ~~盘点写操作仍统一 `asset.manage`~~ → r11.14 已拆执行面：扫码/批量导入可用 `asset.stocktake.execute`（opt-in）；创建/启动/提交/修正/审批仍 `asset.manage`。前端按钮同步按执行权限显示，不能只靠隐藏按钮。
 - 盘盈未登记标签只记录，不自动建档；需要管理员核对后手工建档/绑定。
 
 ## 6. 后续芯片标签

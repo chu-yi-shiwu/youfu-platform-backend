@@ -23,13 +23,20 @@ import assetStocktakeRouter from '../routes/assetStocktake.js';
 let server: Server;
 let base = '';
 
-async function req(method: string, path: string, body?: unknown, user = { id: 'u-admin', name: 'admin' }) {
+async function req(
+  method: string,
+  path: string,
+  body?: unknown,
+  user: { id: string; name: string; role?: string; mode?: string } = { id: 'u-admin', name: 'admin' },
+) {
   const r = await fetch(base + path, {
     method,
     headers: {
       'Content-Type': 'application/json',
       'x-user-id': user.id,
       'x-user-name': user.name,
+      'x-user-role': user.role ?? '',
+      'x-auth-mode': user.mode ?? '',
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -142,6 +149,12 @@ beforeAll(async () => {
       payload jsonb NOT NULL DEFAULT '{}'::jsonb,
       created_at timestamptz NOT NULL DEFAULT now()
     );
+    CREATE TABLE role_permission (
+      tenant_id text NOT NULL,
+      role text NOT NULL,
+      perm text NOT NULL,
+      PRIMARY KEY (tenant_id, role, perm)
+    );
   `);
   await db.query(
     `INSERT INTO asset (id, tenant_id, asset_no, name, location, department, financial_category, status, responsible_user, qr_code)
@@ -156,12 +169,13 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use((req, res, next) => {
+    const authMode = req.header('x-auth-mode') === 'prod' ? 'prod' : 'dev';
     res.locals.auth = {
       tenantId: T,
       userId: req.header('x-user-id') || 'u-admin',
       username: req.header('x-user-name') || 'admin',
-      role: 'admin',
-      authMode: 'dev',
+      role: req.header('x-user-role') || 'admin',
+      authMode,
       requestId: 'test-stocktake',
     };
     next();
@@ -327,5 +341,36 @@ describe('asset stocktake + tag lifecycle', () => {
     expect(unbound.status).toBe(200);
     const gone = await req('GET', '/assets/by-tag?tag=EPC-A1');
     expect(gone.status).toBe(404);
+  });
+
+  it('权限拆分：asset.stocktake.execute 可扫码，但不能修正/审批', async () => {
+    const created = await req('POST', '/assets/stocktakes', {
+      name: '权限边界盘点',
+      scope: { type: 'department', value: 'ICU' },
+    });
+    const planId = created.json.item.id;
+    await req('POST', `/assets/stocktakes/${planId}/start`);
+    await db.query(
+      `INSERT INTO role_permission (tenant_id, role, perm) VALUES ($1,'worker','asset.stocktake.execute')`,
+      [T],
+    );
+
+    const worker = { id: 'u-worker', name: 'worker', role: 'worker', mode: 'prod' };
+    const scan = await req('POST', `/assets/stocktakes/${planId}/scan`, { code: 'AST-ASSET-A1' }, worker);
+    expect(scan.status).toBe(200);
+
+    const patch = await req(
+      'PATCH', `/assets/stocktakes/${planId}/items/${scan.json.item.id}`,
+      { actual_location: '3F ICU' }, worker,
+    );
+    expect(patch.status).toBe(403);
+
+    const approve = await req('POST', `/assets/stocktakes/${planId}/approve`, {}, worker);
+    expect(approve.status).toBe(403);
+
+    const create = await req('POST', '/assets/stocktakes', { name: 'worker 不能建', scope: { type: 'all' } }, worker);
+    expect(create.status).toBe(403);
+
+    await db.query(`DELETE FROM role_permission WHERE tenant_id=$1 AND role='worker'`, [T]);
   });
 });
