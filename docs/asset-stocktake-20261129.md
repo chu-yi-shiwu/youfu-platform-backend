@@ -96,7 +96,7 @@ GET    /assets/by-tag?tag=
 ## 5.2 已知边界（未在本轮实现）
 
 - 盘点入口仍只有 PC 端；小程序盘点任务、扫码、弱网离线队列未做。现场床边盘点需要后续补移动端。
-- `scan-batch` 单次最多 500 条，但仍是逐条 `processScan`（每条多次 SQL）。UHF 试点前如果单次读标签经常超过 200 条，应先做批量解析/批量 upsert，否则会拖长事务。
+- `scan-batch` 单次最多 500 条；r11.15 已改为预加载资产/明细 + 单条多行流水 INSERT，逐条仍复用 `processScan` 做差异和 upsert。若未来单次需要 1000+，再做批量 upsert/COPY。详见 `docs/asset-scan-batch-20261129.md`。
 - ~~盘点写操作仍统一 `asset.manage`~~ → r11.14 已拆执行面：扫码/批量导入可用 `asset.stocktake.execute`（opt-in）；创建/启动/提交/修正/审批仍 `asset.manage`。前端按钮同步按执行权限显示，不能只靠隐藏按钮。
 - 盘盈未登记标签只记录，不自动建档；需要管理员核对后手工建档/绑定。
 

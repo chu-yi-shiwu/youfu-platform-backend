@@ -112,6 +112,15 @@ async function statsFor(client: PoolClient, tenantId: string, id: string) {
   return r.rows[0] ?? { total: 0, pending: 0, normal: 0, missing: 0, surplus: 0, mismatch: 0, scanned: 0 };
 }
 
+interface ScanLogRow {
+  assetId: string | null;
+  tagValue: string | null;
+  scanMethod: string | null;
+  actor: string;
+  raw: unknown;
+}
+
+/** 批量扫描时先把流水收集起来，最后一条 INSERT 落库；单扫仍即时写。 */
 async function logScan(
   client: PoolClient,
   tenantId: string,
@@ -121,12 +130,45 @@ async function logScan(
   scanMethod: string | null,
   actor: string,
   raw: unknown,
+  collector?: ScanLogRow[],
 ) {
+  if (collector) {
+    collector.push({ assetId, tagValue, scanMethod, actor, raw });
+    return;
+  }
   await client.query(
     `INSERT INTO asset_stocktake_scan_log
        (tenant_id, stocktake_id, asset_id, tag_value, scan_method, scanned_by, raw)
      VALUES ($1,$2,$3,$4,$5,$6,$7)`,
     [tenantId, stocktakeId, assetId, tagValue, scanMethod, actor, JSON.stringify(raw ?? {})],
+  );
+}
+
+async function flushScanLogs(
+  client: PoolClient,
+  tenantId: string,
+  stocktakeId: string,
+  rows: ScanLogRow[],
+) {
+  if (rows.length === 0) return;
+  const placeholders = rows.map((_, i) => {
+    const base = i * 7;
+    return `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7}::jsonb)`;
+  }).join(',');
+  const params = rows.flatMap((r) => [
+    tenantId,
+    stocktakeId,
+    r.assetId,
+    r.tagValue,
+    r.scanMethod,
+    r.actor,
+    JSON.stringify(r.raw ?? {}),
+  ]);
+  await client.query(
+    `INSERT INTO asset_stocktake_scan_log
+       (tenant_id, stocktake_id, asset_id, tag_value, scan_method, scanned_by, raw)
+     VALUES ${placeholders}`,
+    params,
   );
 }
 
@@ -148,11 +190,118 @@ function diffResult(expected: { location?: string | null; status?: string | null
 type ScanInput = z.infer<typeof scanSchema>;
 
 /**
+ * 批量预加载缓存：把“每条扫码都要查资产/查明细”的次数从 O(n) 降到 O(1) 组查询。
+ * 单扫不传 cache，仍走原来的实时查询；批扫先 preloadScanCache，再逐条 processScan。
+ */
+interface ScanCache {
+  assetsById: Map<string, any | null>;
+  assetsByValue: Map<string, any | null>;
+  itemsByAsset: Map<string, any>;
+  itemsBySurplus: Map<string, any>;
+}
+
+function scanTagValue(b: ScanInput): string | null {
+  return b.epc || b.tag_value || b.code || null;
+}
+
+function scanMethodOf(b: ScanInput): string {
+  return b.scan_method || (b.epc ? 'uhf' : b.tag_value ? 'nfc' : b.asset_id ? 'manual' : 'qr');
+}
+
+function stripAstPrefix(value: string): string {
+  return value.replace(/^AST-/, '');
+}
+
+async function preloadScanCache(
+  client: PoolClient,
+  tenantId: string,
+  stocktakeId: string,
+  inputs: ScanInput[],
+): Promise<ScanCache> {
+  const cache: ScanCache = {
+    assetsById: new Map(),
+    assetsByValue: new Map(),
+    itemsByAsset: new Map(),
+    itemsBySurplus: new Map(),
+  };
+
+  const items = await client.query(
+    `SELECT * FROM asset_stocktake_item WHERE tenant_id=$1 AND stocktake_id=$2`,
+    [tenantId, stocktakeId],
+  );
+  for (const row of items.rows) {
+    if (row.asset_id) cache.itemsByAsset.set(String(row.asset_id), row);
+    else if (row.surplus_tag) cache.itemsBySurplus.set(String(row.surplus_tag), row);
+  }
+
+  const assetIds = [...new Set(inputs.map((b) => b.asset_id).filter(Boolean))] as string[];
+  if (assetIds.length > 0) {
+    const r = await client.query(
+      `SELECT * FROM asset WHERE tenant_id=$1 AND id = ANY($2::uuid[])`,
+      [tenantId, assetIds],
+    );
+    for (const id of assetIds) cache.assetsById.set(id, null);
+    for (const row of r.rows) cache.assetsById.set(String(row.id), row);
+  }
+
+  const values = [...new Set(
+    inputs.filter((b) => !b.asset_id).map(scanTagValue).filter(Boolean) as string[],
+  )];
+  if (values.length > 0) {
+    const tagRows = await client.query(
+      `SELECT t.tag_value, t.epc, a.*
+         FROM asset_tag t
+         JOIN asset a ON a.id=t.asset_id AND a.tenant_id=t.tenant_id
+        WHERE t.tenant_id=$1 AND t.status='active'
+          AND (t.tag_value = ANY($2::text[]) OR t.epc = ANY($2::text[]))
+        ORDER BY t.is_primary DESC`,
+      [tenantId, values],
+    );
+    for (const row of tagRows.rows) {
+      for (const key of [row.tag_value, row.epc]) {
+        if (key && !cache.assetsByValue.has(String(key))) {
+          cache.assetsByValue.set(String(key), row);
+        }
+      }
+    }
+
+    const unresolved = values.filter((v) => !cache.assetsByValue.has(v));
+    if (unresolved.length > 0) {
+      const stripped = [...new Set(unresolved.map(stripAstPrefix))];
+      const assetRows = await client.query(
+        `SELECT * FROM asset
+          WHERE tenant_id=$1
+            AND (qr_code = ANY($2::text[]) OR asset_no = ANY($2::text[])
+                 OR sno = ANY($2::text[]) OR asset_no = ANY($3::text[]))`,
+        [tenantId, unresolved, stripped],
+      );
+      for (const row of assetRows.rows) {
+        for (const v of unresolved) {
+          if (cache.assetsByValue.has(v)) continue;
+          if (v === row.qr_code || v === row.asset_no || v === row.sno || stripAstPrefix(v) === row.asset_no) {
+            cache.assetsByValue.set(v, row);
+          }
+        }
+      }
+    }
+
+    for (const v of values) {
+      if (!cache.assetsByValue.has(v)) cache.assetsByValue.set(v, null);
+    }
+  }
+
+  return cache;
+}
+
+/**
  * 单条扫码的唯一实现。单扫与 RFID 批扫都走这里，保证：
  * - 同一资产重复扫只更新同一条明细；
  * - 未知标签/范围外资产记盘盈；
  * - 位置/状态/责任人差异用同一 diffResult；
  * - 原始扫描流水都落 asset_stocktake_scan_log。
+ *
+ * cache/logCollector 只由批扫传入：批扫预加载资产/明细并把流水合并成一条 INSERT，
+ * 但每条的实际值计算、差异结果、upsert 仍走这里，避免单扫/批扫两套口径。
  */
 async function processScan(
   client: PoolClient,
@@ -160,47 +309,54 @@ async function processScan(
   plan: { id: string; status: string },
   b: ScanInput,
   actor: string,
+  cache?: ScanCache,
+  logCollector?: ScanLogRow[],
 ): Promise<{ kind: 'asset' | 'surplus'; item: any }> {
   if (plan.status !== 'running') throw new AppError('CONFLICT', '盘点未在进行中', 409);
 
-  const tagValue = b.epc || b.tag_value || b.code || null;
-  const scanMethod = b.scan_method || (b.epc ? 'uhf' : b.tag_value ? 'nfc' : b.asset_id ? 'manual' : 'qr');
+  const tagValue = scanTagValue(b);
+  const scanMethod = scanMethodOf(b);
   let asset: any = null;
 
   if (b.asset_id) {
-    const r = await client.query(`SELECT * FROM asset WHERE id=$1 AND tenant_id=$2`, [b.asset_id, tenantId]);
-    asset = r.rows[0] ?? null;
+    if (cache?.assetsById.has(b.asset_id)) {
+      asset = cache.assetsById.get(b.asset_id) ?? null;
+    } else {
+      const r = await client.query(`SELECT * FROM asset WHERE id=$1 AND tenant_id=$2`, [b.asset_id, tenantId]);
+      asset = r.rows[0] ?? null;
+      cache?.assetsById.set(b.asset_id, asset);
+    }
   } else if (tagValue) {
-    const r = await client.query(
-      `SELECT a.* FROM asset_tag t
-         JOIN asset a ON a.id=t.asset_id AND a.tenant_id=t.tenant_id
-        WHERE t.tenant_id=$1 AND t.status='active'
-          AND (t.tag_value=$2 OR (t.epc IS NOT NULL AND t.epc=$2))
-        ORDER BY t.is_primary DESC LIMIT 1`,
-      [tenantId, tagValue],
-    );
-    asset = r.rows[0] ?? null;
-    if (!asset) {
-      const a = await client.query(
-        `SELECT * FROM asset
-          WHERE tenant_id=$1
-            AND (qr_code=$2 OR asset_no=$2 OR sno=$2 OR asset_no=regexp_replace($2,'^AST-',''))
-          LIMIT 1`,
+    if (cache?.assetsByValue.has(tagValue)) {
+      asset = cache.assetsByValue.get(tagValue) ?? null;
+    } else {
+      const r = await client.query(
+        `SELECT a.* FROM asset_tag t
+           JOIN asset a ON a.id=t.asset_id AND a.tenant_id=t.tenant_id
+          WHERE t.tenant_id=$1 AND t.status='active'
+            AND (t.tag_value=$2 OR (t.epc IS NOT NULL AND t.epc=$2))
+          ORDER BY t.is_primary DESC LIMIT 1`,
         [tenantId, tagValue],
       );
-      asset = a.rows[0] ?? null;
+      asset = r.rows[0] ?? null;
+      if (!asset) {
+        const a = await client.query(
+          `SELECT * FROM asset
+            WHERE tenant_id=$1
+              AND (qr_code=$2 OR asset_no=$2 OR sno=$2 OR asset_no=regexp_replace($2,'^AST-',''))
+            LIMIT 1`,
+          [tenantId, tagValue],
+        );
+        asset = a.rows[0] ?? null;
+      }
+      cache?.assetsByValue.set(tagValue, asset);
     }
   }
 
   if (!asset) {
     const surplusTag = tagValue || b.asset_id || 'unknown';
-    const find = await client.query(
-      `SELECT * FROM asset_stocktake_item
-        WHERE tenant_id=$1 AND stocktake_id=$2 AND asset_id IS NULL AND surplus_tag=$3`,
-      [tenantId, plan.id, surplusTag],
-    );
-    let item: any;
-    if (find.rowCount) {
+    let item = cache?.itemsBySurplus.get(surplusTag);
+    if (item) {
       const r = await client.query(
         `UPDATE asset_stocktake_item
             SET result='surplus', scan_method=$3, scanned_at=now(), scanned_by=$4,
@@ -209,7 +365,7 @@ async function processScan(
                 actual_responsible=COALESCE($7, actual_responsible),
                 note=COALESCE($8, note), updated_at=now()
           WHERE id=$1 AND tenant_id=$2 RETURNING *`,
-        [find.rows[0].id, tenantId, scanMethod, actor, b.location ?? null, b.status ?? null,
+        [item.id, tenantId, scanMethod, actor, b.location ?? null, b.status ?? null,
           b.responsible_user ?? null, b.note ?? null],
       );
       item = r.rows[0];
@@ -224,15 +380,20 @@ async function processScan(
       );
       item = r.rows[0];
     }
-    await logScan(client, tenantId, plan.id, null, surplusTag, scanMethod, actor, b);
+    cache?.itemsBySurplus.set(surplusTag, item);
+    await logScan(client, tenantId, plan.id, null, surplusTag, scanMethod, actor, b, logCollector);
     return { kind: 'surplus', item };
   }
 
-  let itemR = await client.query(
-    `SELECT * FROM asset_stocktake_item WHERE tenant_id=$1 AND stocktake_id=$2 AND asset_id=$3`,
-    [tenantId, plan.id, asset.id],
-  );
-  if (itemR.rowCount === 0) {
+  let item = cache?.itemsByAsset.get(String(asset.id));
+  if (!item) {
+    const itemR = await client.query(
+      `SELECT * FROM asset_stocktake_item WHERE tenant_id=$1 AND stocktake_id=$2 AND asset_id=$3`,
+      [tenantId, plan.id, asset.id],
+    );
+    item = itemR.rows[0] ?? null;
+  }
+  if (!item) {
     // 扫到本次范围外的已登记资产：记盘盈/跨范围，不静默忽略。
     const r = await client.query(
       `INSERT INTO asset_stocktake_item
@@ -246,9 +407,8 @@ async function processScan(
         b.responsible_user ?? asset.responsible_user, scanMethod, actor, tagValue,
         b.note ?? '扫描到本次范围外资产'],
     );
-    itemR = { rows: [r.rows[0]], rowCount: 1 } as any;
+    item = r.rows[0];
   } else {
-    const item = itemR.rows[0];
     const actualLocation = b.location ?? item.expected_location ?? asset.location ?? null;
     const actualStatus = b.status ?? item.expected_status ?? asset.status ?? null;
     const actualResponsible = b.responsible_user ?? item.expected_responsible ?? asset.responsible_user ?? null;
@@ -265,10 +425,11 @@ async function processScan(
       [item.id, tenantId, actualLocation, actualStatus, actualResponsible, scanMethod,
         actor, diff.result, b.note ?? diff.note],
     );
-    itemR = { rows: [r.rows[0]], rowCount: 1 } as any;
+    item = r.rows[0];
   }
-  await logScan(client, tenantId, plan.id, asset.id, tagValue, scanMethod, actor, b);
-  return { kind: itemR.rows[0].result === 'surplus' ? 'surplus' : 'asset', item: itemR.rows[0] };
+  cache?.itemsByAsset.set(String(asset.id), item);
+  await logScan(client, tenantId, plan.id, asset.id, tagValue, scanMethod, actor, b, logCollector);
+  return { kind: item.result === 'surplus' ? 'surplus' : 'asset', item };
 }
 
 router.get('/assets/stocktakes', async (req, res, next) => {
@@ -410,11 +571,15 @@ router.post('/assets/stocktakes/:id/scan-batch', async (req, res, next) => {
     const out = await withTenantClient(tenantId, async (client) => {
       await requireAnyPermission(auth, client, ['asset.manage', 'asset.stocktake.execute']);
       const plan = await getPlan(client, tenantId, req.params.id, true);
+      // 一次预加载资产/标签/盘点明细；逐条仍走 processScan，流水最后合并成一条 INSERT。
+      const cache = await preloadScanCache(client, tenantId, plan.id, b.items);
+      const logs: ScanLogRow[] = [];
       const results: Array<{ kind: 'asset' | 'surplus'; item: any }> = [];
       for (const raw of b.items) {
         const input = { ...raw, scan_method: raw.scan_method ?? b.scan_method };
-        results.push(await processScan(client, tenantId, plan, input, actorOf(auth)));
+        results.push(await processScan(client, tenantId, plan, input, actorOf(auth), cache, logs));
       }
+      await flushScanLogs(client, tenantId, plan.id, logs);
       const stats = await statsFor(client, tenantId, plan.id);
       return { results, stats };
     });
@@ -429,7 +594,8 @@ router.patch('/assets/stocktakes/:id/items/:itemId', async (req, res, next) => {
     const b = patchItemSchema.parse(req.body);
     const item = await withTenantClient(tenantId, async (client) => {
       await requirePermission(auth, client, 'asset.manage');
-      const plan = await getPlan(client, tenantId, req.params.id);
+      // 与单扫/批扫同一把计划锁：避免大批量扫码期间单条修正被缓存覆盖。
+      const plan = await getPlan(client, tenantId, req.params.id, true);
       if (plan.status !== 'running' && plan.status !== 'submitted') {
         throw new AppError('CONFLICT', '当前盘点状态不允许修改明细', 409);
       }

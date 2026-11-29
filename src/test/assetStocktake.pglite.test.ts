@@ -196,6 +196,49 @@ afterAll(async () => {
 });
 
 describe('asset stocktake + tag lifecycle', () => {
+  it('批扫与单扫口径一致：正常/位置不符/未登记盘盈/范围外盘盈', async () => {
+    const createPlan = async (name: string) => {
+      const created = await req('POST', '/assets/stocktakes', {
+        name,
+        scope: { type: 'department', value: 'ICU' },
+      });
+      const id = created.json.item.id;
+      await req('POST', `/assets/stocktakes/${id}/start`);
+      return id;
+    };
+    const singlePlan = await createPlan('单扫对照');
+    const batchPlan = await createPlan('批扫对照');
+    const inputs = [
+      { code: 'AST-ASSET-A1' },
+      { code: 'AST-ASSET-A2', location: '4F ICU' },
+      { epc: 'EPC-CONSIST-1', scan_method: 'uhf' },
+      { code: 'AST-ASSET-A3' },
+    ];
+
+    const single: any[] = [];
+    for (const input of inputs) {
+      const r = await req('POST', `/assets/stocktakes/${singlePlan}/scan`, input);
+      expect(r.status).toBe(200);
+      single.push({ kind: r.json.kind, item: r.json.item });
+    }
+
+    const batch = await req('POST', `/assets/stocktakes/${batchPlan}/scan-batch`, { items: inputs });
+    expect(batch.status).toBe(200);
+    expect(batch.json.results).toHaveLength(inputs.length);
+
+    const pick = (r: any) => ({
+      kind: r.kind,
+      asset_id: r.item.asset_id,
+      surplus_tag: r.item.surplus_tag,
+      result: r.item.result,
+      actual_location: r.item.actual_location,
+      actual_status: r.item.actual_status,
+      actual_responsible: r.item.actual_responsible,
+    });
+    expect(batch.json.results.map(pick)).toEqual(single.map(pick));
+    expect(batch.json.stats).toEqual((await req('GET', `/assets/stocktakes/${singlePlan}`)).json.item.stats);
+  });
+
   it('计划→启动快照→扫码→盘盈/不符→提交→自审拦截→二审调整', async () => {
     const created = await req('POST', '/assets/stocktakes', {
       name: 'ICU 季度盘点',
@@ -285,6 +328,11 @@ describe('asset stocktake + tag lifecycle', () => {
     expect(batch.json.stats.surplus).toBe(1); // 重复 EPC 不重复计数
     expect(batch.json.stats.normal).toBe(1);
     expect(batch.json.stats.pending).toBe(1); // A2 未扫
+    const logs = await db.query(
+      `SELECT count(*)::int AS n FROM asset_stocktake_scan_log WHERE stocktake_id=$1`,
+      [planId],
+    ) as any;
+    expect(logs.rows[0].n).toBe(3); // 每条输入都留流水，重复 EPC 也不吞审计
   });
 
   it('单条修正：PATCH 后差异归零；note 可清空，省略时保留', async () => {
