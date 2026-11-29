@@ -4,10 +4,10 @@
 
 | 项 | 状态 |
 | --- | --- |
-| 后端发布 | r11.10，当前 `/opt/youfu/releases/20261129T071104-0ed7276201a5` |
-| 后端 CI | run `46236653313`，success |
-| 主站前端 | 已部署，index asset `assets/index-DpAEpABJ.js`；commit `1e1ca68` |
-| PC pilot 前端 | 已部署，index asset `assets/index-BN06nZ_j.js` |
+| 后端发布 | r11.11，当前 `/opt/youfu/releases/20261129T073428-0115c6ab9aa0` |
+| 后端 CI | run `46238464389`，success |
+| 主站前端 | 已部署，index asset `assets/index-C9Kzc5QU.js`；commit `85974fd` |
+| PC pilot 前端 | 已部署，index asset `assets/index-Dk6rrIL-.js` |
 | H5 | 已部署，index asset `assets/index-CWohyopO.js`；commit `130bb2b`；worker/admin 双契约 |
 | pilot 小程序 | 5.9.35 开发版；manifest digest `da6a309a0572...`；44 / 44 |
 | 主站小程序 | 5.9.39 开发版；manifest digest `40b84d8058be...`；42 / 42 |
@@ -16,6 +16,7 @@
 | 数据大屏 | r11.8；部门筛选、今日/超时/积压 KPI、需要关注 Top5、SLA 老化、师傅负载 Top5、阶段时长 P50/P90、电视墙三屏轮播、部门过程挖掘、下钻；timeout 与 overdue 已统一为 1 |
 | 固定资产盘点 | r11.9；计划/基线快照/扫码/盘盈盘亏/差异审批/CSV 导出；标签生命周期表与资产标签页；live 只读烟测 PASS |
 | 资产借还/调拨 | r11.10；借出/归还/取消、逾期标记；调拨申请→审批→接收，接收才改位置；live 只读烟测 PASS |
+| 资产批量/RFID | r11.11；批量标签打印、盘点 `scan-batch`（≤500 条 EPC/编号，重复去重）；为 UHF 试点准备软件入口 |
 | 生产租户迁移 | `zixing-hospital` 已迁移到主库（75 表 / 463 行，媒体 6 文件） |
 | 主库生产租户口径 | workbench audit PASS：active=1 done=6 today_done=1 today_new=0；重复 worker PASS |
 | 工作台统计/重复 worker | 主站 + pilot PASS |

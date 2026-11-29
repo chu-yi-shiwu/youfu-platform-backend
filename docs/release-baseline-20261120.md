@@ -536,6 +536,31 @@ r11.10 增补：
 - 迁移 `137_asset_loan_transfer.sql` 已应用并登记；
 - live 只读：`/assets/loans` 200、`/assets/transfer-requests` 200、`/assets/stocktakes` 200；未登录 401。
 
+## 15.10 r11.11：批量标签 + RFID 批量盘点导入
+
+| 项 | 值 |
+| --- | --- |
+| 后端 commit | `0115c6ab9aa090118e490bdfa4bb3b0586f41361` |
+| tag | `release-20261129-r11.11` |
+| backend CI | run `46238464389`，success |
+| artifact | `youfu-release-0115c6ab9aa090118e490bdfa4bb3b0586f41361`，668,578 bytes |
+| artifact zip sha256 | `b9329dd03502a7bed5e551dd7819bdc5d80365b31891923a47548ac5a8ff4b0c` |
+| 本地构建 dist | 162 文件；sha256 `03942765956ae86a8d3741f7a95b7820d24383d5b47b04765e89271f9f98e262` |
+| release ID | `20261129T073428-0115c6ab9aa0` |
+| 当前 release | `/opt/youfu/releases/20261129T073428-0115c6ab9aa0` |
+| 前端 commit | `85974fd`，tag `release-20261129-dashboard-r7` |
+| 主站 PC asset | `assets/index-C9Kzc5QU.js` |
+| PC pilot asset | `assets/index-Dk6rrIL-.js` |
+| 后端全量 | 236 文件 / 2717 用例 |
+| 前端全量 | 41 文件 / 278 用例 |
+
+r11.11 增补：
+- `/assets/stocktakes/:id/scan-batch`：最多 500 条 EPC/资产编号批量回传，单扫/批扫共用 `processScan`；
+- 重复 EPC 只更新同一条盘点明细，不重复计数；
+- `/asset-labels` 批量标签页：选择资产、二维码标签预览、浏览器打印；
+- 盘点详情新增「批量导入标签」，可直接粘贴 UHF 读写器导出的 EPC 列表；
+- 为 RFID 硬件试点准备好软件入口；EPC/UID 只做识别，不做权限凭证。
+
 ## 16. 约束
 
 - `release-manifest.json` / `release-baseline.json` 是可复现发布 artifact，不进入源码库；
