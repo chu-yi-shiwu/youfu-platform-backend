@@ -510,6 +510,32 @@ r11.9 增补：
 - 迁移 `136_asset_stocktake.sql` 已应用并登记；仓库内 128-134 等未登记迁移不属于本 release，未应用；
 - live 只读复核：`/assets/stocktakes` 200、`/assets` 200、`/assets/:id/tags` 200；未登录 401。
 
+## 15.9 r11.10：资产借还 + 调拨审批
+
+| 项 | 值 |
+| --- | --- |
+| 后端 commit | `0ed7276201a59a7d39c2747deb6c6cb4bc9f44a3` |
+| tag | `release-20261129-r11.10` |
+| backend CI | run `46236653313`，success |
+| artifact | `youfu-release-0ed7276201a59a7d39c2747deb6c6cb4bc9f44a3`，668,189 bytes |
+| artifact zip sha256 | `90cc7de34d1f02ec8a5621cf37048f0c3bf810ffd42b9c94211be502115f2b33` |
+| 本地构建 dist | 162 文件；sha256 `3d35cafcc1e680db778dc3c97807ae037b28cc518e7885841da4934a86e15ea9` |
+| release ID | `20261129T071104-0ed7276201a5` |
+| 服务器 current | `/opt/youfu/releases/20261129T071104-0ed7276201a5` |
+| 前端 commit | `1e1ca68`，tag `release-20261129-dashboard-r6` |
+| 主站 PC asset | `assets/index-DpAEpABJ.js` |
+| PC pilot asset | `assets/index-BN06nZ_j.js` |
+| 后端全量 | 236 文件 / 2716 用例 |
+| 前端全量 | 40 文件 / 277 用例 |
+
+r11.10 增补：
+- 资产借出/归还/取消：借用人、部门、用途、预计归还、逾期、外观状态；
+- 调拨改为申请→审批→接收，接收才改位置；申请人不能审批自己的调拨；
+- 旧 `POST /assets/:id/transfer` 保留 URL，语义改为创建同一调拨申请；
+- 新页面 `/asset-operations`，资产页新增「借还/调拨」入口；
+- 迁移 `137_asset_loan_transfer.sql` 已应用并登记；
+- live 只读：`/assets/loans` 200、`/assets/transfer-requests` 200、`/assets/stocktakes` 200；未登录 401。
+
 ## 16. 约束
 
 - `release-manifest.json` / `release-baseline.json` 是可复现发布 artifact，不进入源码库；

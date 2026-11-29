@@ -4,10 +4,10 @@
 
 | 项 | 状态 |
 | --- | --- |
-| 后端发布 | r11.9，当前 `/opt/youfu/releases/20261129T064421-c4418208f360` |
-| 后端 CI | run `46234816932`，success |
-| 主站前端 | 已部署，index asset `assets/index-D2z8a_e0.js`；commit `18ef49f` |
-| PC pilot 前端 | 已部署，index asset `assets/index-NCpXnuwi.js` |
+| 后端发布 | r11.10，当前 `/opt/youfu/releases/20261129T071104-0ed7276201a5` |
+| 后端 CI | run `46236653313`，success |
+| 主站前端 | 已部署，index asset `assets/index-DpAEpABJ.js`；commit `1e1ca68` |
+| PC pilot 前端 | 已部署，index asset `assets/index-BN06nZ_j.js` |
 | H5 | 已部署，index asset `assets/index-CWohyopO.js`；commit `130bb2b`；worker/admin 双契约 |
 | pilot 小程序 | 5.9.35 开发版；manifest digest `da6a309a0572...`；44 / 44 |
 | 主站小程序 | 5.9.39 开发版；manifest digest `40b84d8058be...`；42 / 42 |
@@ -15,6 +15,7 @@
 | live 角色边界 | worker admin/events/dispatch-recommend 均 403；worker open 200；admin 200 |
 | 数据大屏 | r11.8；部门筛选、今日/超时/积压 KPI、需要关注 Top5、SLA 老化、师傅负载 Top5、阶段时长 P50/P90、电视墙三屏轮播、部门过程挖掘、下钻；timeout 与 overdue 已统一为 1 |
 | 固定资产盘点 | r11.9；计划/基线快照/扫码/盘盈盘亏/差异审批/CSV 导出；标签生命周期表与资产标签页；live 只读烟测 PASS |
+| 资产借还/调拨 | r11.10；借出/归还/取消、逾期标记；调拨申请→审批→接收，接收才改位置；live 只读烟测 PASS |
 | 生产租户迁移 | `zixing-hospital` 已迁移到主库（75 表 / 463 行，媒体 6 文件） |
 | 主库生产租户口径 | workbench audit PASS：active=1 done=6 today_done=1 today_new=0；重复 worker PASS |
 | 工作台统计/重复 worker | 主站 + pilot PASS |
