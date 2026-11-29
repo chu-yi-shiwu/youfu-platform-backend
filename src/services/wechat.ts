@@ -3,14 +3,26 @@
 //   - access_token / jsapi_ticket 缓存（进程内，提前 5 分钟过期）
 //   - getJssdkConfig(url)：wx.config 签名（sha1）
 //   - downloadMedia(mediaId)：从微信服务器下载原始录音（amr），无损耗
-// 诚实降级：未配置 WECHAT_APPID/WECHAT_APPSECRET 时 wechatConfigured()=false，
+// 诚实降级：未配置小程序/公众号凭证时 wechatConfigured()=false，
 //   调用方据此返回 503，绝不假装可用。
+// 凭证别名与 wechatMp.ts 同口径：WECHAT_APPID/WECHAT_APPSECRET 优先，
+// 兼容生产既有的 MP_APPID/MP_APPSECRET（以及 WX_MP_* 历史别名）。
 // 注意：Node16 无全局 fetch，统一用 https 模块。
 import https from 'node:https';
 import crypto from 'node:crypto';
 
-const APPID = process.env.WECHAT_APPID || '';
-const SECRET = process.env.WECHAT_APPSECRET || '';
+const APPID =
+  process.env.WECHAT_APPID ||
+  process.env.MP_APPID ||
+  process.env.WECHAT_MP_APPID ||
+  process.env.WX_MP_APPID ||
+  '';
+const SECRET =
+  process.env.WECHAT_APPSECRET ||
+  process.env.MP_APPSECRET ||
+  process.env.WECHAT_MP_APPSECRET ||
+  process.env.WX_MP_SECRET ||
+  '';
 
 interface Cached { value: string; expireAt: number; }
 
