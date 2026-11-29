@@ -876,6 +876,8 @@ pilot asset assets/index-Bgm2rD_f.js
 
 ## 15.17 r11.18：移动盘点渠道架构
 
+> 已被 r11.18.1 取代（修复 PC 渠道守卫误伤 `/assets?code=`），见 15.19；本节保留首次发布基线。
+
 | 项 | 值 |
 | --- | --- |
 | 后端 commit | `e357b0f59b1be4dfaa19821ee22dd3ff8ab457b8` |
