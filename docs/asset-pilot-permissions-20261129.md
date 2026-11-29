@@ -109,3 +109,11 @@ DELETE FROM role_permission
   - operator 借出/归还 200，调拨审批 403；
   - 500 条批扫 200，流水 500 条，约 230–326ms；
 - 未改动真实租户任何资产/盘点业务数据。
+
+## 7. 需要知道的边界
+
+- **operator 覆盖快照**：授权前 operator 继承默认矩阵；现在有 28 行覆盖。平台后续新增的 operator 默认权限不会自动继承，需重新保存矩阵或删除 operator 覆盖行。
+- **worker 绑定**：`zixing-hospital` 只有 `HQ016 / 17773639019` 绑定登录账号；其余 15 名 worker 无账号，即使角色有权限也无法现场登录。要扩大现场覆盖，需要先绑定账号/openid。
+- **租户级范围**：`asset.stocktake.execute` 可扫码任何 `running` 盘点计划，`asset.loan.execute` 可借任意资产；没有科室/计划级隔离。若医院要求按科室隔离，需要后续加计划负责人/部门范围或自定义岗位。
+- operator 账号可 PC 借出，但没有绑定 worker 档案，手机端执行仍不可用。
+- worker 授权后需刷新页面/重新登录才会看到扫码按钮。
