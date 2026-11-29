@@ -994,6 +994,31 @@ health/ready 200
 
 真实 PG UAT 再次全 PASS（含指定科室、渠道守卫、500 条批扫 319ms）。
 
+## 15.20 H5 微信内相机扫码
+
+| 项 | 值 |
+| --- | --- |
+| 前端 commit | `6491c6c` |
+| tag | `release-20261130-h5-r1` |
+| H5 asset | `assets/index-Cnituxa9.js` |
+| 部署 | `/opt/youfu/h5-dist`；H5 `/h5/` 与 `/h5/login` 200 |
+| 前端全量 | 45 文件 / 298 用例 |
+| 后端 | r11.18.1，未改 |
+
+### 功能
+
+- 新增 `h5/wxJssdk.ts`：录音/扫码共用一次 `wx.config`，`jsApiList` 超集含 `scanQRCode`；
+- `StocktakeDetail` 微信内显示「扫码」，扫码结果走单条扫码/离线队列；
+- `RepairReport` 录音改用共享模块，避免两个页面互相覆盖配置；
+- barcode `CODE_128,xxx` 前缀自动剥离；
+- 非微信/签名失败回退手输/USB。
+
+### 测试
+
+- `h5WxJssdk.test.ts`：非微信 reject、配置一次、`scanQRCode`、前缀剥离；
+- `h5StocktakePage.test.tsx`：微信内扫码按钮 → 直接提交；
+- 原有在线/离线扫码用例全绿。
+
 ## 16. 约束
 
 - `release-manifest.json` / `release-baseline.json` 是可复现发布 artifact，不进入源码库；
