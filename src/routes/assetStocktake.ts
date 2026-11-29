@@ -38,8 +38,9 @@ import {
 } from '../services/assetStocktakeCore.js';
 const router = Router();
 router.use(requireModuleWrites('asset'));
-// PC 管理端专用：移动端执行走 /mobile/stocktakes；旧 token 无 ch 时默认 pc，保持兼容。
-router.use('/assets', requireChannel('pc'));
+// PC 管理端专用：只挂在盘点/标签路由上，不能用 router.use('/assets')——
+// 否则会截获 assetRouter 的 GET /assets?code=，把 H5/小程序的资产扫码查询也 403。
+const pcOnly = requireChannel('pc');
 
 const createSchema = z.object({
   name: z.string().trim().min(1).max(200),
@@ -51,7 +52,7 @@ const createSchema = z.object({
   assigned_department_id: z.string().uuid().optional(),
 });
 
-router.get('/assets/stocktakes', async (req, res, next) => {
+router.get('/assets/stocktakes', pcOnly, async (req, res, next) => {
   try {
     const tenantId = res.locals.auth.tenantId;
     const items = await withTenantClient(tenantId, async (client) => {
@@ -91,7 +92,7 @@ router.get('/assets/stocktakes', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.post('/assets/stocktakes', async (req, res, next) => {
+router.post('/assets/stocktakes', pcOnly, async (req, res, next) => {
   try {
     const auth = res.locals.auth;
     const tenantId = auth.tenantId;
@@ -132,7 +133,7 @@ router.post('/assets/stocktakes', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.get('/assets/stocktakes/:id', async (req, res, next) => {
+router.get('/assets/stocktakes/:id', pcOnly, async (req, res, next) => {
   try {
     const tenantId = res.locals.auth.tenantId;
     const out = await withTenantClient(tenantId, async (client) => {
@@ -173,7 +174,7 @@ router.get('/assets/stocktakes/:id', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.post('/assets/stocktakes/:id/start', async (req, res, next) => {
+router.post('/assets/stocktakes/:id/start', pcOnly, async (req, res, next) => {
   try {
     const auth = res.locals.auth;
     const tenantId = auth.tenantId;
@@ -210,7 +211,7 @@ router.post('/assets/stocktakes/:id/start', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.post('/assets/stocktakes/:id/scan', async (req, res, next) => {
+router.post('/assets/stocktakes/:id/scan', pcOnly, async (req, res, next) => {
   try {
     const auth = res.locals.auth;
     const tenantId = auth.tenantId;
@@ -230,7 +231,7 @@ router.post('/assets/stocktakes/:id/scan', async (req, res, next) => {
 });
 
 // RFID/UHF 手持机一次读多枚标签后批量回传；每枚都走 processScan，重复 EPC 只更新同一条明细。
-router.post('/assets/stocktakes/:id/scan-batch', async (req, res, next) => {
+router.post('/assets/stocktakes/:id/scan-batch', pcOnly, async (req, res, next) => {
   try {
     const auth = res.locals.auth;
     const tenantId = auth.tenantId;
@@ -259,7 +260,7 @@ router.post('/assets/stocktakes/:id/scan-batch', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.patch('/assets/stocktakes/:id/items/:itemId', async (req, res, next) => {
+router.patch('/assets/stocktakes/:id/items/:itemId', pcOnly, async (req, res, next) => {
   try {
     const auth = res.locals.auth;
     const tenantId = auth.tenantId;
@@ -301,7 +302,7 @@ router.patch('/assets/stocktakes/:id/items/:itemId', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.post('/assets/stocktakes/:id/submit', async (req, res, next) => {
+router.post('/assets/stocktakes/:id/submit', pcOnly, async (req, res, next) => {
   try {
     const auth = res.locals.auth;
     const tenantId = auth.tenantId;
@@ -333,7 +334,7 @@ router.post('/assets/stocktakes/:id/submit', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.post('/assets/stocktakes/:id/approve', async (req, res, next) => {
+router.post('/assets/stocktakes/:id/approve', pcOnly, async (req, res, next) => {
   try {
     const auth = res.locals.auth;
     const tenantId = auth.tenantId;
@@ -394,7 +395,7 @@ router.post('/assets/stocktakes/:id/approve', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.post('/assets/stocktakes/:id/reject', async (req, res, next) => {
+router.post('/assets/stocktakes/:id/reject', pcOnly, async (req, res, next) => {
   try {
     const auth = res.locals.auth;
     const tenantId = auth.tenantId;
@@ -422,7 +423,7 @@ router.post('/assets/stocktakes/:id/reject', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.post('/assets/stocktakes/:id/cancel', async (req, res, next) => {
+router.post('/assets/stocktakes/:id/cancel', pcOnly, async (req, res, next) => {
   try {
     const auth = res.locals.auth;
     const tenantId = auth.tenantId;
@@ -463,7 +464,7 @@ const STOCKTAKE_CSV: CsvField[] = [
   { key: 'note', label: '备注' },
 ];
 
-router.get('/assets/stocktakes/:id/export', async (req, res, next) => {
+router.get('/assets/stocktakes/:id/export', pcOnly, async (req, res, next) => {
   try {
     const auth = res.locals.auth;
     const tenantId = auth.tenantId;
@@ -496,7 +497,7 @@ const tagSchema = z.object({
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
-router.get('/assets/:id/tags', async (req, res, next) => {
+router.get('/assets/:id/tags', pcOnly, async (req, res, next) => {
   try {
     const tenantId = res.locals.auth.tenantId;
     const items = await withTenantClient(tenantId, async (client) => {
@@ -511,7 +512,7 @@ router.get('/assets/:id/tags', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.post('/assets/:id/tags', async (req, res, next) => {
+router.post('/assets/:id/tags', pcOnly, async (req, res, next) => {
   try {
     const auth = res.locals.auth;
     const tenantId = auth.tenantId;
@@ -543,7 +544,7 @@ router.post('/assets/:id/tags', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.delete('/assets/tags/:tagId', async (req, res, next) => {
+router.delete('/assets/tags/:tagId', pcOnly, async (req, res, next) => {
   try {
     const auth = res.locals.auth;
     const tenantId = auth.tenantId;
@@ -565,7 +566,7 @@ router.delete('/assets/tags/:tagId', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.get('/assets/by-tag', async (req, res, next) => {
+router.get('/assets/by-tag', pcOnly, async (req, res, next) => {
   try {
     const tenantId = res.locals.auth.tenantId;
     const tag = typeof req.query.tag === 'string' ? req.query.tag.trim() : '';

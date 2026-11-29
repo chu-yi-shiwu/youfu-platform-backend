@@ -224,6 +224,9 @@ beforeAll(async () => {
   });
   app.use('/api/v1', mobileStocktakeRouter);
   app.use('/api/v1', assetStocktakeRouter);
+  // 真实 server 里 assetRouter 挂在 assetStocktakeRouter 之后；这里用最小替身证明
+  // 盘点路由的 PC 渠道守卫不能截获 GET /assets?code=（H5/小程序资产扫码查询）。
+  app.get('/api/v1/assets', (_req, res) => res.json({ ok: true, code: 0, items: [] }));
   app.use(errorMiddleware);
   await new Promise<void>((resolve) => {
     server = app.listen(0, () => {
@@ -515,6 +518,10 @@ describe('asset stocktake + tag lifecycle', () => {
 
     const pcByH5 = await req('GET', `/assets/stocktakes/${created.json.item.id}`, undefined, workerH5);
     expect(pcByH5.status).toBe(403);
+
+    // 不能误伤移动端资产扫码查询：/assets?code= 仍由 assetRouter 处理。
+    const assetQuery = await req('GET', '/assets?code=AST-ASSET-A1', undefined, workerH5);
+    expect(assetQuery.status).toBe(200);
 
     const mobileByPc = await req('GET', '/mobile/stocktakes', undefined, {
       id: 'u-admin', name: 'admin', role: 'admin', mode: 'prod', channel: 'pc',
