@@ -293,4 +293,27 @@ describe('asset loan and transfer approval', () => {
     await db.query(`DELETE FROM asset_loan WHERE tenant_id=$1 AND asset_id=$2`, [T, A4]);
     await req('POST', `/assets/transfer-requests/${t3}/cancel`);
   });
+
+  it('借出/调拨创建都会锁资产行，避免并发互斥检查同时通过', async () => {
+    const originalQuery = db.query.bind(db);
+    const seen: string[] = [];
+    (db as any).query = async (sql: string, params?: unknown[]) => {
+      seen.push(String(sql));
+      return originalQuery(sql as any, params as any);
+    };
+    try {
+      const transfer = await req('POST', `/assets/${A4}/transfer`, { location: '4F ICU' });
+      expect(transfer.status).toBe(200);
+      expect(seen.some((s) => s.includes('FROM asset') && s.includes('FOR UPDATE'))).toBe(true);
+      await req('POST', `/assets/transfer-requests/${transfer.json.item.id}/cancel`);
+
+      seen.length = 0;
+      const loan = await req('POST', `/assets/${A4}/loan`, { borrower_name: '锁测试' });
+      expect(loan.status).toBe(201);
+      expect(seen.some((s) => s.includes('FROM asset') && s.includes('FOR UPDATE'))).toBe(true);
+      await req('POST', `/assets/loans/${loan.json.item.id}/cancel`);
+    } finally {
+      (db as any).query = originalQuery;
+    }
+  });
 });

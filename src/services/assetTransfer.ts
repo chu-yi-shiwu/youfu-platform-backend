@@ -25,8 +25,10 @@ export async function createAssetTransferRequest(
   const toLocation = input.toLocation.trim();
   if (!toLocation) throw new AppError('BAD_PARAM', 'to_location is required', 400);
 
+  // 锁资产行：借出/调拨创建都先拿同一把行锁，避免两笔并发创建都通过
+  // “无 active loan / 无 active transfer”检查后同时落库。
   const a = await client.query<{ id: string; location: string | null; status: string }>(
-    `SELECT id, location, status FROM asset WHERE id=$1 AND tenant_id=$2`,
+    `SELECT id, location, status FROM asset WHERE id=$1 AND tenant_id=$2 FOR UPDATE`,
     [input.assetId, tenantId],
   );
   if (a.rowCount === 0) throw new AppError('NOT_FOUND', 'asset not found', 404);

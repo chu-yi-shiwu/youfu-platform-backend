@@ -103,6 +103,11 @@
       "id": "asset.rls",
       "description": "盘点/标签/借还/调拨表均启用 RLS（136/137）",
       "sql": "SELECT count(*) = 6 AND bool_and(relrowsecurity) AS ok FROM pg_class WHERE relnamespace='public'::regnamespace AND relname IN ('asset_tag','asset_stocktake','asset_stocktake_item','asset_stocktake_scan_log','asset_loan','asset_transfer_request')"
+    },
+    {
+      "id": "asset.query_indexes",
+      "description": "资产列表/盘点范围查询索引齐全（140）",
+      "sql": "SELECT count(*) = 4 AS ok FROM pg_indexes WHERE schemaname='public' AND indexname IN ('idx_asset_tenant_created','idx_asset_tenant_location','idx_asset_tenant_category','idx_asset_tenant_status_created')"
     }
   ]
 }

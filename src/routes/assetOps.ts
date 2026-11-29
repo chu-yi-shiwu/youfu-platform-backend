@@ -25,7 +25,11 @@ function parseDueDate(raw?: string | null): string | null {
 }
 
 async function requireAsset(client: PoolClient, tenantId: string, assetId: string) {
-  const r = await client.query(`SELECT id, status, location FROM asset WHERE id=$1 AND tenant_id=$2`, [assetId, tenantId]);
+  // 与调拨创建使用同一把资产行锁，保证“借出 ↔ 调拨”的互斥检查串行化。
+  const r = await client.query(
+    `SELECT id, status, location FROM asset WHERE id=$1 AND tenant_id=$2 FOR UPDATE`,
+    [assetId, tenantId],
+  );
   if (r.rowCount === 0) throw new AppError('NOT_FOUND', 'asset not found', 404);
   return r.rows[0];
 }
