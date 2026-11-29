@@ -1,0 +1,274 @@
+// 固定资产盘点闭环（PGlite 真 SQL）：
+// 计划 → 启动快照 → 扫码（正常/位置不符/未登记盘盈/范围外盘盈）→ 提交盘亏 → 自审拦截 → 二审调整。
+// 同时覆盖 asset_tag 绑定/查询/解绑。
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import express from 'express';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { PGlite } from '@electric-sql/pglite';
+import { errorMiddleware } from '../middleware/error.js';
+
+let db: PGlite;
+const T = 't-stocktake';
+const A1 = '11111111-1111-4111-8111-111111111111';
+const A2 = '22222222-2222-4222-8222-222222222222';
+const A3 = '33333333-3333-4333-8333-333333333333';
+
+vi.mock('../db/pool.js', () => ({
+  withTenantClient: async (_tenantId: string, fn: (client: unknown) => unknown) => fn(db),
+}));
+
+import assetStocktakeRouter from '../routes/assetStocktake.js';
+
+let server: Server;
+let base = '';
+
+async function req(method: string, path: string, body?: unknown, user = { id: 'u-admin', name: 'admin' }) {
+  const r = await fetch(base + path, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      'x-user-id': user.id,
+      'x-user-name': user.name,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await r.text();
+  let json: any = null;
+  try { json = JSON.parse(text); } catch { /* csv */ }
+  return { status: r.status, json, text, headers: r.headers };
+}
+
+beforeAll(async () => {
+  db = new PGlite();
+  await db.exec(`
+    CREATE TABLE asset (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id text NOT NULL,
+      asset_no text,
+      name text NOT NULL,
+      location text,
+      department text,
+      financial_category text,
+      status text NOT NULL DEFAULT 'in_use',
+      responsible_user text,
+      qr_code text,
+      sno text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE asset_tag (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id text NOT NULL,
+      asset_id uuid NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
+      tag_type text NOT NULL,
+      tag_value text NOT NULL,
+      epc text,
+      tid text,
+      is_primary boolean NOT NULL DEFAULT false,
+      status text NOT NULL DEFAULT 'active',
+      bound_at timestamptz NOT NULL DEFAULT now(),
+      bound_by text,
+      unbound_at timestamptz,
+      unbound_by text,
+      last_seen_at timestamptz,
+      metadata jsonb NOT NULL DEFAULT '{}'::jsonb
+    );
+    CREATE UNIQUE INDEX ux_asset_tag_active_value ON asset_tag (tenant_id, tag_type, tag_value) WHERE status='active';
+    CREATE UNIQUE INDEX ux_asset_tag_active_epc ON asset_tag (tenant_id, epc) WHERE status='active' AND epc IS NOT NULL AND epc <> '';
+    CREATE UNIQUE INDEX ux_asset_tag_active_primary ON asset_tag (tenant_id, asset_id) WHERE status='active' AND is_primary;
+    CREATE TABLE asset_stocktake (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id text NOT NULL,
+      code text NOT NULL,
+      name text NOT NULL,
+      scope_type text NOT NULL,
+      scope jsonb NOT NULL DEFAULT '{}'::jsonb,
+      status text NOT NULL DEFAULT 'draft',
+      snapshot_at timestamptz,
+      started_at timestamptz,
+      submitted_at timestamptz,
+      decided_at timestamptz,
+      decided_by text,
+      decision_note text,
+      created_by text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (tenant_id, code)
+    );
+    CREATE TABLE asset_stocktake_item (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id text NOT NULL,
+      stocktake_id uuid NOT NULL REFERENCES asset_stocktake(id) ON DELETE CASCADE,
+      asset_id uuid REFERENCES asset(id) ON DELETE SET NULL,
+      asset_no text,
+      asset_name text,
+      expected_location text,
+      expected_department text,
+      expected_status text,
+      expected_responsible text,
+      actual_location text,
+      actual_status text,
+      actual_responsible text,
+      scan_method text,
+      scanned_at timestamptz,
+      scanned_by text,
+      result text NOT NULL DEFAULT 'pending',
+      surplus_tag text,
+      note text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE UNIQUE INDEX ux_asset_stocktake_item_asset ON asset_stocktake_item (stocktake_id, asset_id) WHERE asset_id IS NOT NULL;
+    CREATE UNIQUE INDEX ux_asset_stocktake_item_surplus ON asset_stocktake_item (stocktake_id, surplus_tag) WHERE surplus_tag IS NOT NULL;
+    CREATE TABLE asset_stocktake_scan_log (
+      id bigserial PRIMARY KEY,
+      tenant_id text NOT NULL,
+      stocktake_id uuid NOT NULL REFERENCES asset_stocktake(id) ON DELETE CASCADE,
+      asset_id uuid,
+      tag_value text,
+      scan_method text,
+      scanned_by text,
+      scanned_at timestamptz NOT NULL DEFAULT now(),
+      raw jsonb NOT NULL DEFAULT '{}'::jsonb
+    );
+    CREATE TABLE domain_event (
+      id bigserial PRIMARY KEY,
+      tenant_id text NOT NULL,
+      entity_type text NOT NULL,
+      entity_id text,
+      type text NOT NULL,
+      actor text,
+      payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+  `);
+  await db.query(
+    `INSERT INTO asset (id, tenant_id, asset_no, name, location, department, financial_category, status, responsible_user, qr_code)
+     VALUES
+       ($1,$5,'ASSET-A1','呼吸机','3F ICU','ICU','医疗设备','in_use','张三','AST-ASSET-A1'),
+       ($2,$5,'ASSET-A2','输液泵','3F ICU','ICU','医疗设备','standby','李四','AST-ASSET-A2'),
+       ($3,$5,'ASSET-A3','彩超','2F 门诊','门诊','医疗设备','in_use','王五','AST-ASSET-A3'),
+       ($4,$5,'ASSET-A4','已报废设备','库房','ICU','医疗设备','disposed','赵六','AST-ASSET-A4')`,
+    [A1, A2, A3, '44444444-4444-4444-8444-444444444444', T],
+  );
+
+  const app = express();
+  app.use(express.json());
+  app.use((req, res, next) => {
+    res.locals.auth = {
+      tenantId: T,
+      userId: req.header('x-user-id') || 'u-admin',
+      username: req.header('x-user-name') || 'admin',
+      role: 'admin',
+      authMode: 'dev',
+      requestId: 'test-stocktake',
+    };
+    next();
+  });
+  app.use('/api/v1', assetStocktakeRouter);
+  app.use(errorMiddleware);
+  await new Promise<void>((resolve) => {
+    server = app.listen(0, () => {
+      base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`;
+      resolve();
+    });
+  });
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await db.close();
+});
+
+describe('asset stocktake + tag lifecycle', () => {
+  it('计划→启动快照→扫码→盘盈/不符→提交→自审拦截→二审调整', async () => {
+    const created = await req('POST', '/assets/stocktakes', {
+      name: 'ICU 季度盘点',
+      scope: { type: 'department', value: 'ICU' },
+    });
+    expect(created.status).toBe(201);
+    const planId = created.json.item.id;
+    expect(created.json.item.status).toBe('draft');
+
+    const started = await req('POST', `/assets/stocktakes/${planId}/start`);
+    expect(started.status).toBe(200);
+    expect(started.json.item.created_items).toBe(2); // disposed 不进入快照
+
+    const a1 = await req('POST', `/assets/stocktakes/${planId}/scan`, { code: 'AST-ASSET-A1' });
+    expect(a1.status).toBe(200);
+    expect(a1.json.kind).toBe('asset');
+    expect(a1.json.item.result).toBe('normal');
+
+    const a2 = await req('POST', `/assets/stocktakes/${planId}/scan`, {
+      code: 'AST-ASSET-A2', location: '4F ICU',
+    });
+    expect(a2.status).toBe(200);
+    expect(a2.json.item.result).toBe('location_mismatch');
+
+    const unknown = await req('POST', `/assets/stocktakes/${planId}/scan`, {
+      epc: 'EPC-UNKNOWN-1', scan_method: 'uhf',
+    });
+    expect(unknown.status).toBe(200);
+    expect(unknown.json.kind).toBe('surplus');
+    expect(unknown.json.item.surplus_tag).toBe('EPC-UNKNOWN-1');
+
+    const outOfScope = await req('POST', `/assets/stocktakes/${planId}/scan`, { code: 'AST-ASSET-A3' });
+    expect(outOfScope.status).toBe(200);
+    expect(outOfScope.json.kind).toBe('surplus');
+
+    const submitted = await req('POST', `/assets/stocktakes/${planId}/submit`);
+    expect(submitted.status).toBe(200);
+    expect(submitted.json.item.status).toBe('submitted');
+    expect(submitted.json.item.stats).toMatchObject({ total: 4, normal: 1, mismatch: 1, surplus: 2, missing: 0 });
+
+    const selfApprove = await req('POST', `/assets/stocktakes/${planId}/approve`, { note: '自审' });
+    expect(selfApprove.status).toBe(403);
+    expect(selfApprove.json.code).toBe('FORBIDDEN');
+
+    const approved = await req('POST', `/assets/stocktakes/${planId}/approve`, { note: '同意' }, { id: 'u-admin-2', name: 'admin2' });
+    expect(approved.status).toBe(200);
+    expect(approved.json.item.status).toBe('approved');
+    expect(approved.json.item.adjusted).toBe(1);
+
+    const a2After = await db.query(`SELECT location FROM asset WHERE id=$1`, [A2]) as any;
+    expect(a2After.rows[0].location).toBe('4F ICU');
+  });
+
+  it('未扫描的预期资产提交后记盘亏，审批后停用', async () => {
+    const created = await req('POST', '/assets/stocktakes', {
+      name: 'ICU 抽盘',
+      scope: { type: 'department', value: 'ICU' },
+    });
+    const planId = created.json.item.id;
+    await req('POST', `/assets/stocktakes/${planId}/start`);
+    await req('POST', `/assets/stocktakes/${planId}/scan`, { code: 'AST-ASSET-A1' });
+    const submitted = await req('POST', `/assets/stocktakes/${planId}/submit`);
+    expect(submitted.json.item.stats.missing).toBe(1);
+    const approved = await req('POST', `/assets/stocktakes/${planId}/approve`, {}, { id: 'u-admin-2', name: 'admin2' });
+    expect(approved.status).toBe(200);
+    const a2 = await db.query(`SELECT status FROM asset WHERE id=$1`, [A2]) as any;
+    expect(a2.rows[0].status).toBe('disabled');
+  });
+
+  it('UHF 标签绑定→按标签查资产→解绑', async () => {
+    const bound = await req('POST', `/assets/${A1}/tags`, {
+      tag_type: 'uhf', tag_value: 'EPC-A1', epc: 'EPC-A1', is_primary: true,
+    });
+    expect(bound.status).toBe(201);
+    expect(bound.json.item.tag_type).toBe('uhf');
+
+    const tags = await req('GET', `/assets/${A1}/tags`);
+    expect(tags.status).toBe(200);
+    expect(tags.json.items).toHaveLength(1);
+
+    const byTag = await req('GET', '/assets/by-tag?tag=EPC-A1');
+    expect(byTag.status).toBe(200);
+    expect(byTag.json.item.asset_no).toBe('ASSET-A1');
+
+    const unbound = await req('DELETE', `/assets/tags/${bound.json.item.id}`);
+    expect(unbound.status).toBe(200);
+    const gone = await req('GET', '/assets/by-tag?tag=EPC-A1');
+    expect(gone.status).toBe(404);
+  });
+});
