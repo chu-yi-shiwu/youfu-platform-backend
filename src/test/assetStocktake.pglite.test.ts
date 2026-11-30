@@ -63,6 +63,12 @@ beforeAll(async () => {
       financial_category text,
       status text NOT NULL DEFAULT 'in_use',
       responsible_user text,
+      department_id uuid,
+      responsible_worker_id text,
+      location_id uuid,
+      category_id uuid,
+      supplier_id uuid,
+      warranty_supplier_id uuid,
       qr_code text,
       sno text,
       created_at timestamptz NOT NULL DEFAULT now(),
@@ -105,6 +111,9 @@ beforeAll(async () => {
       created_by text,
       assigned_account_id uuid,
       assigned_department_id uuid,
+      scope_department_id uuid,
+      scope_location_id uuid,
+      scope_category_id uuid,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
       UNIQUE (tenant_id, code)
@@ -120,9 +129,14 @@ beforeAll(async () => {
       expected_department text,
       expected_status text,
       expected_responsible text,
+      expected_department_id uuid,
+      expected_location_id uuid,
+      expected_responsible_worker_id text,
       actual_location text,
+      actual_location_id uuid,
       actual_status text,
       actual_responsible text,
+      actual_responsible_worker_id text,
       scan_method text,
       scanned_at timestamptz,
       scanned_by text,
@@ -171,15 +185,39 @@ beforeAll(async () => {
       tenant_id text NOT NULL,
       name text NOT NULL,
       code text,
-      is_default boolean NOT NULL DEFAULT false
+      is_default boolean NOT NULL DEFAULT false,
+      enabled boolean NOT NULL DEFAULT true
     );
     CREATE TABLE worker (
       id text NOT NULL,
       tenant_id text NOT NULL,
+      name text NOT NULL,
+      phone text,
       account_id uuid,
       department_id uuid,
       active boolean NOT NULL DEFAULT true,
       PRIMARY KEY (tenant_id, id)
+    );
+    CREATE TABLE location_dict (
+      id uuid PRIMARY KEY,
+      tenant_id text NOT NULL,
+      code text,
+      name text NOT NULL,
+      parent_id uuid,
+      enabled boolean NOT NULL DEFAULT true
+    );
+    CREATE TABLE asset_category (
+      id uuid PRIMARY KEY,
+      tenant_id text NOT NULL,
+      code text,
+      name text NOT NULL,
+      enabled boolean NOT NULL DEFAULT true
+    );
+    CREATE TABLE supplier (
+      id uuid PRIMARY KEY,
+      tenant_id text NOT NULL,
+      name text NOT NULL,
+      enabled boolean NOT NULL DEFAULT true
     );
     CREATE TABLE account_user (
       id uuid PRIMARY KEY,
@@ -190,20 +228,32 @@ beforeAll(async () => {
     INSERT INTO dept (id, tenant_id, name) VALUES
       ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', '${T}', '后勤设备科'),
       ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', '${T}', 'ICU');
-    INSERT INTO worker (id, tenant_id, account_id, department_id, active) VALUES
-      ('HQ001', '${T}', '${W1}', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', true),
-      ('HQ002', '${T}', '${W2}', 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', true);
+    INSERT INTO worker (id, tenant_id, name, account_id, department_id, active) VALUES
+      ('HQ001', '${T}', '张三', '${W1}', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', true),
+      ('HQ002', '${T}', '李四', '${W2}', 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', true);
+    INSERT INTO location_dict (id, tenant_id, code, name) VALUES
+      ('11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '${T}', 'L-3F', '3F ICU'),
+      ('22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '${T}', 'L-2F', '2F 门诊'),
+      ('55555555-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '${T}', 'L-4F', '4F ICU');
+    INSERT INTO asset_category (id, tenant_id, name) VALUES
+      ('33333333-cccc-4ccc-8ccc-cccccccccccc', '${T}', '医疗设备');
     INSERT INTO account_user (id, tenant_id, username, active)
       VALUES ('${W1}', '${T}', 'uat_worker1', true),
              ('${W2}', '${T}', 'uat_worker2', true);
   `);
   await db.query(
-    `INSERT INTO asset (id, tenant_id, asset_no, name, location, department, financial_category, status, responsible_user, qr_code)
+    `INSERT INTO asset
+       (id, tenant_id, asset_no, name, location, department, financial_category, status, responsible_user,
+        qr_code, department_id, responsible_worker_id, location_id, category_id)
      VALUES
-       ($1,$5,'ASSET-A1','呼吸机','3F ICU','ICU','医疗设备','in_use','张三','AST-ASSET-A1'),
-       ($2,$5,'ASSET-A2','输液泵','3F ICU','ICU','医疗设备','standby','李四','AST-ASSET-A2'),
-       ($3,$5,'ASSET-A3','彩超','2F 门诊','门诊','医疗设备','in_use','王五','AST-ASSET-A3'),
-       ($4,$5,'ASSET-A4','已报废设备','库房','ICU','医疗设备','disposed','赵六','AST-ASSET-A4')`,
+       ($1,$5,'ASSET-A1','呼吸机','3F ICU','ICU','医疗设备','in_use','张三','AST-ASSET-A1',
+        'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','HQ001','11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa','33333333-cccc-4ccc-8ccc-cccccccccccc'),
+       ($2,$5,'ASSET-A2','输液泵','3F ICU','ICU','医疗设备','standby','李四','AST-ASSET-A2',
+        'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','HQ002','11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa','33333333-cccc-4ccc-8ccc-cccccccccccc'),
+       ($3,$5,'ASSET-A3','彩超','2F 门诊','门诊','医疗设备','in_use','王五','AST-ASSET-A3',
+        NULL,NULL,'22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb','33333333-cccc-4ccc-8ccc-cccccccccccc'),
+       ($4,$5,'ASSET-A4','已报废设备','库房','ICU','医疗设备','disposed','赵六','AST-ASSET-A4',
+        'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',NULL,NULL,'33333333-cccc-4ccc-8ccc-cccccccccccc')`,
     [A1, A2, A3, '44444444-4444-4444-8444-444444444444', T],
   );
 
@@ -283,6 +333,32 @@ describe('asset stocktake + tag lifecycle', () => {
     });
     expect(batch.json.results.map(pick)).toEqual(single.map(pick));
     expect(batch.json.stats).toEqual((await req('GET', `/assets/stocktakes/${singlePlan}`)).json.item.stats);
+  });
+
+  it('负控制：扫码实际位置/责任人不在主数据 → 400，不写盘点明细', async () => {
+    const created = await req('POST', '/assets/stocktakes', {
+      name: '主数据自由文本负控制',
+      scope: { type: 'all' },
+    });
+    expect(created.status).toBe(201);
+    const planId = created.json.item.id;
+    await req('POST', `/assets/stocktakes/${planId}/start`);
+
+    const badLocation = await req('POST', `/assets/stocktakes/${planId}/scan`, {
+      code: 'AST-ASSET-A1', location: '不存在的房间',
+    });
+    expect(badLocation.status).toBe(400);
+    expect(badLocation.json.message).toContain('位置');
+
+    const badWorker = await req('POST', `/assets/stocktakes/${planId}/scan`, {
+      code: 'AST-ASSET-A1', responsible_user: '不存在的人',
+    });
+    expect(badWorker.status).toBe(400);
+    expect(badWorker.json.message).toContain('责任人');
+
+    const items = await db.query(`SELECT result FROM asset_stocktake_item WHERE stocktake_id=$1`, [planId]);
+    expect(items.rows).toHaveLength(3);
+    expect(items.rows.every((x: any) => x.result === 'pending')).toBe(true);
   });
 
   it('计划→启动快照→扫码→盘盈/不符→提交→自审拦截→二审调整', async () => {

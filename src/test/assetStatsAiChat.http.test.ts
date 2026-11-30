@@ -39,6 +39,45 @@ const fakeClient = {
     }
     if (sql.includes('SELECT id, location, status FROM asset WHERE id=$1 AND tenant_id=$2'))
       return detailFound ? { rows: [{ id: 'a-1', location: detailRow.location, status: detailRow.status }], rowCount: 1 } : { rows: [], rowCount: 0 };
+    if (sql.includes('SELECT id, location, location_id, status FROM asset WHERE id=$1 AND tenant_id=$2'))
+      return detailFound ? { rows: [{ id: 'a-1', location: detailRow.location, location_id: null, status: detailRow.status }], rowCount: 1 } : { rows: [], rowCount: 0 };
+    // 主数据：调拨/CSV 只接受主数据并归一化文本。
+    if (sql.includes('WITH RECURSIVE tree')) {
+      return { rows: [
+        { id: 'L-1', name: '一号楼', code: 'L-1', path: '一号楼' },
+        { id: 'L-2', name: '二号楼', code: 'L-2', path: '二号楼' },
+      ], rowCount: 2 };
+    }
+    if (sql.includes('WITH RECURSIVE up')) {
+      const id = String((params as unknown[])?.[1] ?? '');
+      const name = id === 'L-3' ? '新仓库' : id === 'L-2' ? '二号楼' : '一号楼';
+      return { rows: [{ path: name }], rowCount: 1 };
+    }
+    if (sql.includes('SELECT id FROM location_dict')) {
+      const ref = String((params as unknown[])?.[1] ?? '');
+      const id = ref === '新仓库' || ref === 'L-3' ? 'L-3'
+        : ref === '二号楼' || ref === 'L-2' ? 'L-2'
+          : 'L-1';
+      return { rows: [{ id }], rowCount: 1 };
+    }
+    if (sql.includes('SELECT id, name, code FROM location_dict')) {
+      return { rows: [
+        { id: 'L-1', name: '一号楼', code: 'L-1' },
+        { id: 'L-2', name: '二号楼', code: 'L-2' },
+      ], rowCount: 2 };
+    }
+    if (sql.includes('SELECT id, name, code FROM dept')) {
+      return { rows: [{ id: 'D-1', name: 'ICU', code: 'ICU' }], rowCount: 1 };
+    }
+    if (sql.includes('SELECT id, name FROM worker')) {
+      return { rows: [{ id: 'W-ZHANG', name: '张三' }], rowCount: 1 };
+    }
+    if (sql.includes('SELECT id, name, code FROM asset_category')) {
+      return { rows: [{ id: 'C-1', name: '医疗设备', code: 'C-1' }], rowCount: 1 };
+    }
+    if (sql.includes('SELECT id, name FROM supplier')) {
+      return { rows: [{ id: 'S-1', name: '某医疗', code: 'S-1' }], rowCount: 1 };
+    }
     if (sql.includes('FROM asset a') && sql.includes('LEFT JOIN asset_loan')) {
       const row = {
         ...detailRow,
@@ -63,7 +102,7 @@ const fakeClient = {
       return deleteCount ? { rows: [{ asset_id: 'a-1' }], rowCount: 1 } : { rows: [], rowCount: 0 };
     if (sql.includes('SELECT * FROM asset_maintenance WHERE id=$1 AND tenant_id=$2'))
       return detailFound ? { rows: [{ id: 'm-1' }], rowCount: 1 } : { rows: [], rowCount: 0 };
-    if (sql.includes('INSERT INTO asset ('))
+    if (sql.includes('INSERT INTO asset') && !sql.includes('INSERT INTO asset_'))
       return { rows: [{ ...detailRow, id: 'a-new', asset_no: params?.[1], qr_code: params?.[9], status: params?.[6] }], rowCount: 1 };
     if (sql.includes('UPDATE asset SET') && !sql.includes('asset_maintenance'))
       return { rows: [detailRow], rowCount: 1 };
@@ -365,7 +404,7 @@ describe('asset.ts · 维保台账 + CSV 导出/导入', () => {
     expect(r.status).toBe(200);
     const j = (await r.json()) as any;
     expect(j.inserted).toBe(1);
-    const ins = fakeClient.query.mock.calls.find((c: unknown[]) => String(c[0]).includes('INSERT INTO asset ('));
+    const ins = fakeClient.query.mock.calls.find((c: unknown[]) => String(c[0]).includes('INSERT INTO asset'));
     expect(ins).toBeTruthy();
     const params = ins![1] as unknown[];
     expect(params[1]).toBe(TENANT);
@@ -380,7 +419,7 @@ describe('asset.ts · 维保台账 + CSV 导出/导入', () => {
     expect(r.status).toBe(200);
     const j = (await r.json()) as any;
     expect(j.inserted).toBe(1);
-    const ins = fakeClient.query.mock.calls.find((c: unknown[]) => String(c[0]).includes('INSERT INTO asset ('));
+    const ins = fakeClient.query.mock.calls.find((c: unknown[]) => String(c[0]).includes('INSERT INTO asset'));
     const params = ins![1] as unknown[];
     expect(params[4]).toBe('空调2');
     expect(params[3]).toBe(`AST-${String(params[2])}`);

@@ -16,6 +16,7 @@ import { emitDomainEvent } from '../db/eventBus.js';
 import { requireModuleWrites } from '../middleware/moduleGuard.js';
 import { requireChannel } from '../middleware/channel.js';
 import { csvHeader, csvRowLine, type CsvField } from '../services/csvUtil.js';
+import { loadMasterLookups, locationPath, locationSubtreeIds, lookupMaster } from '../services/assetMasterData.js';
 import {
   ASSET_STATUSES,
   patchItemSchema,
@@ -31,6 +32,7 @@ import {
   preloadScanCache,
   flushScanLogs,
   processScan,
+  enrichScanMaster,
   diffResult,
   workerDepartmentId,
   assertStocktakeAccess,
@@ -119,13 +121,48 @@ router.post('/assets/stocktakes', pcOnly, async (req, res, next) => {
           throw new AppError('BAD_PARAM', '指定执行科室不存在', 400);
         }
       }
+      let scopeId = b.scope.id ?? null;
+      let scopeValue = b.scope.value ?? null;
+      let scopeDepartmentId: string | null = null;
+      let scopeLocationId: string | null = null;
+      let scopeCategoryId: string | null = null;
+      if (b.scope.type !== 'all') {
+        if (!scopeId) {
+          const lookups = await loadMasterLookups(client, tenantId);
+          const lookup = b.scope.type === 'department'
+            ? lookups.departments
+            : b.scope.type === 'location' ? lookups.locations : lookups.categories;
+          const hit = lookupMaster(lookup, b.scope.value);
+          if (!hit.id) throw new AppError('BAD_PARAM', '盘点范围不在主数据中，请从主数据选择', 400);
+          scopeId = hit.id;
+        }
+        if (b.scope.type === 'department') {
+          const d = await client.query(`SELECT name FROM dept WHERE tenant_id=$1 AND id=$2 AND enabled=true LIMIT 1`, [tenantId, scopeId]);
+          if (d.rowCount === 0) throw new AppError('BAD_PARAM', '部门不存在或已停用', 400);
+          scopeDepartmentId = scopeId;
+          scopeValue = d.rows[0].name;
+        } else if (b.scope.type === 'location') {
+          const l = await client.query(`SELECT id FROM location_dict WHERE tenant_id=$1 AND id=$2 AND enabled=true LIMIT 1`, [tenantId, scopeId]);
+          if (l.rowCount === 0) throw new AppError('BAD_PARAM', '位置不存在或已停用', 400);
+          scopeLocationId = scopeId;
+          scopeValue = await locationPath(client, tenantId, scopeId);
+        } else {
+          const c = await client.query(`SELECT name FROM asset_category WHERE tenant_id=$1 AND id=$2 AND enabled=true LIMIT 1`, [tenantId, scopeId]);
+          if (c.rowCount === 0) throw new AppError('BAD_PARAM', '财务分类不存在或已停用', 400);
+          scopeCategoryId = scopeId;
+          scopeValue = c.rows[0].name;
+        }
+      }
+      const scope = { type: b.scope.type, value: scopeValue ?? undefined, id: scopeId ?? undefined };
       const r = await client.query(
         `INSERT INTO asset_stocktake
            (tenant_id, code, name, scope_type, scope, status, created_by,
-            assigned_account_id, assigned_department_id)
-         VALUES ($1,$2,$3,$4,$5,'draft',$6,$7,$8) RETURNING *`,
-        [tenantId, stocktakeCode(), b.name, b.scope.type, JSON.stringify(b.scope), actorOf(auth),
-          assignedAccountId, b.assigned_department_id ?? null],
+            assigned_account_id, assigned_department_id,
+            scope_department_id, scope_location_id, scope_category_id)
+         VALUES ($1,$2,$3,$4,$5,'draft',$6,$7,$8,$9,$10,$11) RETURNING *`,
+        [tenantId, stocktakeCode(), b.name, b.scope.type, JSON.stringify(scope), actorOf(auth),
+          assignedAccountId, b.assigned_department_id ?? null,
+          scopeDepartmentId, scopeLocationId, scopeCategoryId],
       );
       return r.rows[0];
     });
@@ -184,12 +221,28 @@ router.post('/assets/stocktakes/:id/start', pcOnly, async (req, res, next) => {
       if (plan.status !== 'draft') throw new AppError('CONFLICT', '只有草稿盘点可以启动', 409);
       const scope = (plan.scope ?? {}) as ScopeRow;
       const params: unknown[] = [tenantId, plan.id];
-      const cond = scopeWhere(scope, params);
+      let cond = '';
+      if (plan.scope_department_id) {
+        params.push(plan.scope_department_id);
+        cond = `AND department_id=$${params.length}`;
+      } else if (plan.scope_location_id) {
+        const ids = await locationSubtreeIds(client, tenantId, plan.scope_location_id);
+        params.push(ids);
+        cond = `AND location_id = ANY($${params.length}::uuid[])`;
+      } else if (plan.scope_category_id) {
+        params.push(plan.scope_category_id);
+        cond = `AND category_id=$${params.length}`;
+      } else {
+        // 历史计划没有 scope id：按快照文本回退，保证旧计划仍可启动。
+        cond = scopeWhere(scope, params);
+      }
       const ins = await client.query(
         `INSERT INTO asset_stocktake_item
            (tenant_id, stocktake_id, asset_id, asset_no, asset_name,
-            expected_location, expected_department, expected_status, expected_responsible, result)
-         SELECT $1,$2,id,asset_no,name,location,department,status,responsible_user,'pending'
+            expected_location, expected_department, expected_status, expected_responsible,
+            expected_department_id, expected_location_id, expected_responsible_worker_id, result)
+         SELECT $1,$2,id,asset_no,name,location,department,status,responsible_user,
+                department_id,location_id,responsible_worker_id,'pending'
            FROM asset
           WHERE tenant_id=$1 AND status <> 'disposed' ${cond}`,
         params,
@@ -220,7 +273,8 @@ router.post('/assets/stocktakes/:id/scan', pcOnly, async (req, res, next) => {
       await requireAnyPermission(auth, client, ['asset.manage', 'asset.stocktake.execute']);
       const plan = await getPlan(client, tenantId, req.params.id, true);
       assertStocktakeAccess(plan, auth, await workerDepartmentId(client, tenantId, auth.userId));
-      const result = await processScan(client, tenantId, plan, b, actorOf(auth), {
+      const input = await enrichScanMaster(client, tenantId, b);
+      const result = await processScan(client, tenantId, plan, input, actorOf(auth), {
         channel: auth.channel ?? 'pc',
       });
       const stats = await statsFor(client, tenantId, plan.id);
@@ -245,7 +299,7 @@ router.post('/assets/stocktakes/:id/scan-batch', pcOnly, async (req, res, next) 
       const logs: ScanLogRow[] = [];
       const results: Array<{ kind: 'asset' | 'surplus'; item: any; duplicate?: boolean }> = [];
       for (const raw of b.items) {
-        const input = { ...raw, scan_method: raw.scan_method ?? b.scan_method };
+        const input = await enrichScanMaster(client, tenantId, { ...raw, scan_method: raw.scan_method ?? b.scan_method });
         results.push(await processScan(client, tenantId, plan, input, actorOf(auth), {
           cache,
           logCollector: logs,
@@ -278,23 +332,73 @@ router.patch('/assets/stocktakes/:id/items/:itemId', pcOnly, async (req, res, ne
       );
       if (cur.rowCount === 0) throw new AppError('NOT_FOUND', 'stocktake item not found', 404);
       const old = cur.rows[0];
-      const actualLocation = b.actual_location !== undefined ? b.actual_location : old.actual_location;
+      // PATCH 语义：字段省略 → 保留原值；显式 null → 清空；提供 ID/文本 → 必须命中主数据并归一化。
+      let actualLocation = old.actual_location;
+      let actualLocationId = old.actual_location_id;
+      if (b.actual_location_id !== undefined || b.actual_location !== undefined) {
+        actualLocation = null;
+        actualLocationId = b.actual_location_id ?? null;
+        if (b.actual_location_id) {
+          const l = await client.query(
+            `SELECT id FROM location_dict WHERE tenant_id=$1 AND id=$2 AND enabled=true LIMIT 1`,
+            [tenantId, b.actual_location_id],
+          );
+          if (l.rowCount === 0) throw new AppError('BAD_PARAM', '实际位置不存在或已停用', 400);
+          actualLocation = await locationPath(client, tenantId, b.actual_location_id);
+        } else if (b.actual_location) {
+          const l = await client.query(
+            `SELECT id FROM location_dict
+              WHERE tenant_id=$1 AND enabled=true AND (name=$2 OR code=$2)
+              LIMIT 2`,
+            [tenantId, b.actual_location],
+          );
+          if (l.rowCount === 0) throw new AppError('BAD_PARAM', '实际位置不在主数据中，请从位置主数据选择', 400);
+          if ((l.rowCount ?? 0) > 1) throw new AppError('BAD_PARAM', '实际位置名称重复，请用主数据 ID 选择', 400);
+          actualLocationId = l.rows[0].id;
+          actualLocation = await locationPath(client, tenantId, actualLocationId);
+        }
+      }
+      let actualResponsible = old.actual_responsible;
+      let actualResponsibleWorkerId = old.actual_responsible_worker_id;
+      if (b.actual_responsible_worker_id !== undefined || b.actual_responsible !== undefined) {
+        actualResponsible = null;
+        actualResponsibleWorkerId = b.actual_responsible_worker_id ?? null;
+        if (b.actual_responsible_worker_id) {
+          const w = await client.query(
+            `SELECT name FROM worker WHERE tenant_id=$1 AND id=$2 AND active=true LIMIT 1`,
+            [tenantId, b.actual_responsible_worker_id],
+          );
+          if (w.rowCount === 0) throw new AppError('BAD_PARAM', '实际责任人不存在或已停用', 400);
+          actualResponsible = w.rows[0].name;
+        } else if (b.actual_responsible) {
+          const w = await client.query(
+            `SELECT id, name FROM worker
+              WHERE tenant_id=$1 AND active=true AND (id=$2 OR name=$2)
+              LIMIT 2`,
+            [tenantId, b.actual_responsible],
+          );
+          if (w.rowCount === 0) throw new AppError('BAD_PARAM', '实际责任人不在人员主数据中，请从人员主数据选择', 400);
+          if ((w.rowCount ?? 0) > 1) throw new AppError('BAD_PARAM', '实际责任人名称重复，请用人员主数据 ID 选择', 400);
+          actualResponsibleWorkerId = w.rows[0].id;
+          actualResponsible = w.rows[0].name;
+        }
+      }
       const actualStatus = b.actual_status !== undefined ? b.actual_status : old.actual_status;
-      const actualResponsible = b.actual_responsible !== undefined ? b.actual_responsible : old.actual_responsible;
       const diff = diffResult(
         { location: old.expected_location, status: old.expected_status, responsible: old.expected_responsible },
         { location: actualLocation, status: actualStatus, responsible: actualResponsible },
       );
       const r = await client.query(
         `UPDATE asset_stocktake_item
-            SET actual_location=$3, actual_status=$4, actual_responsible=$5,
+            SET actual_location=$3, actual_location_id=$9,
+                actual_status=$4, actual_responsible=$5, actual_responsible_worker_id=$10,
                 result=$6,
                 note=CASE WHEN $7 THEN $8 ELSE note END,
                 updated_at=now()
           WHERE id=$1 AND tenant_id=$2 RETURNING *`,
         // PATCH 语义：note 省略 → 保留原备注；显式 null → 清空；字符串 → 覆盖。
         [old.id, tenantId, actualLocation, actualStatus, actualResponsible, diff.result,
-          b.note !== undefined, b.note ?? diff.note],
+          b.note !== undefined, b.note ?? diff.note, actualLocationId, actualResponsibleWorkerId],
       );
       return r.rows[0];
     });
@@ -355,9 +459,15 @@ router.post('/assets/stocktakes/:id/approve', pcOnly, async (req, res, next) => 
         const sets: string[] = [];
         const params: unknown[] = [item.asset_id, tenantId];
         const set = (col: string, value: unknown) => { params.push(value); sets.push(`${col}=$${params.length}`); };
-        if (item.result === 'location_mismatch' && item.actual_location != null) set('location', item.actual_location);
+        if (item.result === 'location_mismatch' && item.actual_location != null) {
+          set('location', item.actual_location);
+          if (item.actual_location_id) set('location_id', item.actual_location_id);
+        }
         if (item.result === 'status_mismatch' && item.actual_status != null && ASSET_STATUSES.includes(item.actual_status)) set('status', item.actual_status);
-        if (item.result === 'responsible_mismatch' && item.actual_responsible != null) set('responsible_user', item.actual_responsible);
+        if (item.result === 'responsible_mismatch' && item.actual_responsible != null) {
+          set('responsible_user', item.actual_responsible);
+          if (item.actual_responsible_worker_id) set('responsible_worker_id', item.actual_responsible_worker_id);
+        }
         if (item.result === 'missing') set('status', 'disabled');
         if (sets.length === 0) continue;
         sets.push('updated_at=now()');

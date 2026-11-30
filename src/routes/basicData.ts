@@ -23,7 +23,13 @@ router.use('/basic-data', requireModuleWrites('foundation'));
  */
 const CSV_IMPORT_MAX_ROWS = 2000;
 
-type FieldDef = { key: string; label: string };
+type FieldDef = {
+  key: string;
+  label: string;
+  type?: 'text' | 'number' | 'bool' | 'uuidRef';
+  /** uuidRef 的数据源类型：默认报修人 / 上级位置 */
+  ref?: 'reporter' | 'location';
+};
 type TypeDef = {
   table: string;
   columns: string[];
@@ -53,6 +59,7 @@ type TypeDef = {
 const ENABLED_TABLES = new Set([
   'dept', 'region', 'contact', 'supplier', 'equipment_type', 'equipment_brand', 'priority_dict',
   'sla_policy', 'work_order_template', 'business_type_dict', 'location_dict', 'reporter_dict',
+  'asset_category',
 ]);
 
 // export 供测试/静态门禁断言「声明列必存在于迁移 DDL」不变式（M0-1 C 件配套），无运行时行为变更。
@@ -266,24 +273,46 @@ export const TYPES: Record<string, TypeDef> = {
       remark: z.string().optional(),
     }),
   },
+  asset_category: {
+    table: 'asset_category',
+    columns: ['id', 'tenant_id', 'code', 'name', 'enabled', 'sort_order', 'created_at', 'updated_at'],
+    insertCols: ['name', 'code', 'sort_order', 'enabled'],
+    searchCols: ['name', 'code'],
+    fields: [
+      { key: 'name', label: '分类名称' },
+      { key: 'code', label: '编码' },
+      { key: 'sort_order', label: '排序', type: 'number' },
+      { key: 'enabled', label: '启用' },
+    ],
+    schema: z.object({
+      name: z.string().min(1),
+      code: z.string().optional(),
+      sort_order: z.number().int().min(0).optional(),
+      enabled: z.boolean().optional(),
+    }),
+  },
   // ===== 注册制批次一（055 迁移）：位置 / 报修人字典（卡1）=====
   location: {
     table: 'location_dict',
-    columns: ['id', 'tenant_id', 'code', 'name', 'category', 'default_reporter_id', 'enabled', 'created_at', 'updated_at'],
-    insertCols: ['code', 'name', 'category', 'default_reporter_id'],
+    columns: ['id', 'tenant_id', 'code', 'name', 'category', 'parent_id', 'sort_order', 'default_reporter_id', 'enabled', 'created_at', 'updated_at'],
+    insertCols: ['code', 'name', 'category', 'parent_id', 'sort_order', 'default_reporter_id'],
     searchCols: ['code', 'name', 'category'],
     uniqueCode: true,
     fields: [
       { key: 'code', label: '编号' },
       { key: 'name', label: '名称' },
       { key: 'category', label: '类别' },
-      { key: 'default_reporter_id', label: '默认报修人' },
+      { key: 'parent_id', label: '上级位置', type: 'uuidRef', ref: 'location' },
+      { key: 'sort_order', label: '排序', type: 'number' },
+      { key: 'default_reporter_id', label: '默认报修人', type: 'uuidRef', ref: 'reporter' },
     ],
     schema: z.object({
       code: z.string().min(1),
       name: z.string().min(1),
       category: z.string().optional(),
-      default_reporter_id: z.string().uuid().optional(),
+      parent_id: z.string().uuid().nullable().optional(),
+      sort_order: z.number().int().min(0).optional(),
+      default_reporter_id: z.string().uuid().nullable().optional(),
       // enabled 有 DB DEFAULT true（055）；schema 仅放行取值，不在 insertCols（未提供列让 DB DEFAULT 生效）
       enabled: z.boolean().optional(),
     }),
@@ -343,6 +372,38 @@ function searchColsOf(def: TypeDef): string[] {
  */
 const SENSITIVE_READ_TYPES = new Set(['contact', 'supplier', 'reporter']);
 
+/**
+ * 位置树防环：上级必须存在且启用；编辑时不能把自己或自己的后代设为上级。
+ * 只在 location_dict 写入前调用，避免通用字典接口把树写成环。
+ */
+async function validateLocationParent(
+  client: any,
+  tenantId: string,
+  selfId: string | null,
+  parentId: string | null | undefined,
+): Promise<void> {
+  if (parentId === undefined || parentId === null) return;
+  if (selfId && parentId === selfId) {
+    throw new AppError('BAD_PARAM', '上级位置不能是自己', 400);
+  }
+  const p = await client.query(
+    `SELECT id FROM location_dict WHERE tenant_id=$1 AND id=$2 AND enabled=true LIMIT 1`,
+    [tenantId, parentId],
+  );
+  if (!p.rowCount) throw new AppError('BAD_PARAM', '上级位置不存在或已停用', 400);
+  if (!selfId) return;
+  const cycle = await client.query(
+    `WITH RECURSIVE sub AS (
+       SELECT id FROM location_dict WHERE tenant_id=$1 AND id=$2
+       UNION ALL
+       SELECT l.id FROM location_dict l JOIN sub ON l.parent_id=sub.id AND l.tenant_id=$1
+     )
+     SELECT 1 FROM sub WHERE id=$3 LIMIT 1`,
+    [tenantId, selfId, parentId],
+  );
+  if (cycle.rowCount) throw new AppError('BAD_PARAM', '上级位置不能是自己的下级，否则位置树会成环', 400);
+}
+
 // ============ 列表（支持名称/关键字搜索）============
 router.get('/basic-data/:type', async (req, res, next) => {
   try {
@@ -394,6 +455,9 @@ router.post('/basic-data/:type', async (req, res, next) => {
     const vals = [id, tenantId, ...provided.map((c) => (b as any)[c])];
     const item = await withTenantClient(tenantId, async (client) => {
       await requirePermission(auth, client, 'basicdata.edit');
+      if (def.table === 'location_dict') {
+        await validateLocationParent(client, tenantId, null, (b as any).parent_id);
+      }
       // 撞码预检（P0-2 引擎修复②）：仅对声明 uniqueCode（有 DB 唯一索引背书）的类型启用。
       // 命中给 409 语义化冲突，而非落到 DB 唯一索引的 23505。
       const code = (b as { code?: unknown }).code;
@@ -425,6 +489,9 @@ router.put('/basic-data/:type/:id', async (req, res, next) => {
       await requirePermission(auth, client, 'basicdata.edit');
       const cur = await client.query(`SELECT * FROM ${def.table} WHERE id=$1 AND tenant_id=$2`, [req.params.id, tenantId]);
       if (cur.rowCount === 0) throw new AppError('NOT_FOUND', `${def.table} not found`, 404);
+      if (def.table === 'location_dict' && (b as any).parent_id !== undefined) {
+        await validateLocationParent(client, tenantId, req.params.id, (b as any).parent_id);
+      }
       const sets: string[] = [];
       const params: unknown[] = [req.params.id, tenantId];
       const set = (col: string, v: unknown) => {
@@ -462,6 +529,13 @@ router.delete('/basic-data/:type/:id', async (req, res, next) => {
     // 引用置空，避免悬空 uuid 引用（055 外键语义由应用层维护，未建 FK 约束）。
     const rowCount = await withTenantClient(tenantId, async (client) => {
       await requirePermission(auth, client, 'basicdata.edit');
+      if (def.table === 'location_dict') {
+        const child = await client.query(
+          `SELECT 1 FROM location_dict WHERE tenant_id=$1 AND parent_id=$2 LIMIT 1`,
+          [tenantId, req.params.id],
+        );
+        if (child.rowCount) throw new AppError('CONFLICT', '该位置还有下级位置，请先调整或删除下级', 409);
+      }
       const r = await client.query(`DELETE FROM ${def.table} WHERE id=$1 AND tenant_id=$2`, [req.params.id, tenantId]);
       if (!r.rowCount || r.rowCount === 0) return 0;
       if (def.table === 'reporter_dict') {
@@ -489,7 +563,11 @@ function basicCsvFields(def: TypeDef, type: string, nameMap: Map<string, string>
       label: f?.label ?? key,
       export: (row: any) => {
         const v = row?.[key];
-        if ((type === 'region' && key === 'parent_id') || (type === 'location' && key === 'default_reporter_id')) {
+        if (
+          (type === 'region' && key === 'parent_id') ||
+          (type === 'location' && key === 'parent_id') ||
+          (type === 'location' && key === 'default_reporter_id')
+        ) {
           return nameMap.get(String(v)) || '';
         }
         if (typeof v === 'boolean') return csvBool(v);
@@ -517,6 +595,8 @@ router.get('/basic-data/:type/export', async (req, res, next) => {
       } else if (req.params.type === 'location') {
         const rows = (await client.query(`SELECT id, name FROM reporter_dict WHERE tenant_id=$1`, [tenantId])).rows;
         for (const r of rows) nameMap.set(String(r.id), String(r.name));
+        const parents = (await client.query(`SELECT id, name FROM location_dict WHERE tenant_id=$1`, [tenantId])).rows;
+        for (const r of parents) nameMap.set(String(r.id), String(r.name));
       }
       return { items, nameMap };
     });

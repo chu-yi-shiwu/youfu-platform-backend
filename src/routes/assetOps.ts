@@ -38,13 +38,16 @@ async function requireAsset(client: PoolClient, tenantId: string, assetId: strin
 // ============ 借出/归还 ============
 
 const loanSchema = z.object({
-  borrower_name: z.string().trim().min(1).max(100),
+  // 内部借用人只能选 worker；borrower_name 仅兼容历史调用，服务端必须解析到 worker。
+  borrower_worker_id: z.string().trim().min(1).max(100).optional(),
+  borrower_name: z.string().trim().min(1).max(100).optional(),
   borrower_phone: z.string().trim().max(30).optional(),
-  department: z.string().trim().max(100).optional(),
   purpose: z.string().trim().max(500).optional(),
   due_at: z.string().trim().max(40).optional(),
   condition_out: z.string().trim().max(500).optional(),
   note: z.string().trim().max(500).optional(),
+}).refine((v) => !!(v.borrower_worker_id || v.borrower_name), {
+  message: 'borrower_worker_id is required',
 });
 
 router.get('/assets/loans', async (req, res, next) => {
@@ -59,8 +62,13 @@ router.get('/assets/loans', async (req, res, next) => {
       if (assetId) { params.push(assetId); conds.push(`l.asset_id=$${params.length}`); }
       const r = await client.query(
         `SELECT l.*, a.asset_no, a.name AS asset_name, a.location AS asset_location,
+                COALESCE(w.name, l.borrower_name) AS borrower_name_current,
+                COALESCE(d.name, l.department) AS department_current,
                 (l.status='borrowed' AND l.due_at IS NOT NULL AND l.due_at < now()) AS is_overdue
-           FROM asset_loan l JOIN asset a ON a.id=l.asset_id AND a.tenant_id=l.tenant_id
+           FROM asset_loan l
+           JOIN asset a ON a.id=l.asset_id AND a.tenant_id=l.tenant_id
+           LEFT JOIN worker w ON w.id=l.borrower_worker_id AND w.tenant_id=l.tenant_id
+           LEFT JOIN dept d ON d.id=l.department_id AND d.tenant_id=l.tenant_id
           WHERE ${conds.join(' AND ')}
           ORDER BY (l.status='borrowed') DESC, l.loan_at DESC
           LIMIT 1000`,
@@ -96,17 +104,30 @@ router.post('/assets/:id/loan', async (req, res, next) => {
         [tenantId, req.params.id],
       );
       if (active.rowCount) throw new AppError('CONFLICT', '该资产已借出，请先归还', 409);
+      const w = await client.query(
+        `SELECT w.id, w.name, w.phone, w.department_id, d.name AS department_name
+           FROM worker w
+           LEFT JOIN dept d ON d.id=w.department_id AND d.tenant_id=w.tenant_id
+          WHERE w.tenant_id=$1 AND w.active=true AND (w.id=$2 OR w.name=$2)
+          LIMIT 2`,
+        [tenantId, b.borrower_worker_id ?? b.borrower_name],
+      );
+      if (w.rowCount === 0) throw new AppError('BAD_PARAM', '借用人不存在或已停用，请从人员主数据选择', 400);
+      if ((w.rowCount ?? 0) > 1) throw new AppError('BAD_PARAM', '借用人名称重复，请用人员主数据 ID 选择', 400);
+      const borrower = w.rows[0];
       const r = await client.query(
         `INSERT INTO asset_loan
-           (tenant_id, asset_id, borrower_name, borrower_phone, department, purpose,
+           (tenant_id, asset_id, borrower_worker_id, department_id,
+            borrower_name, borrower_phone, department, purpose,
             due_at, condition_out, note, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-        [tenantId, req.params.id, b.borrower_name, b.borrower_phone ?? null, b.department ?? null,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+        [tenantId, req.params.id, borrower.id, borrower.department_id ?? null,
+          borrower.name, b.borrower_phone ?? borrower.phone ?? null, borrower.department_name ?? null,
           b.purpose ?? null, dueAt, b.condition_out ?? null, b.note ?? null, actorOf(auth)],
       );
       await emitDomainEvent(client, {
         tenantId, entityType: 'asset', entityId: req.params.id, type: 'asset_loaned',
-        actor: actorOf(auth), payload: { loan_id: r.rows[0].id, borrower_name: b.borrower_name, due_at: dueAt },
+        actor: actorOf(auth), payload: { loan_id: r.rows[0].id, borrower_worker_id: borrower.id, borrower_name: borrower.name, due_at: dueAt },
       });
       return r.rows[0];
     });
@@ -272,7 +293,7 @@ router.post('/assets/transfer-requests/:id/receive', async (req, res, next) => {
       // 接收前锁资产并核对“申请时的位置”仍然成立：
       // 期间被其他调拨/报废/人工改位后，不能静默覆盖当前位置。
       const curAsset = await client.query(
-        `SELECT id, asset_no, name, location, status FROM asset
+        `SELECT id, asset_no, name, location, location_id, status FROM asset
           WHERE id=$1 AND tenant_id=$2 FOR UPDATE`,
         [reqRow.asset_id, tenantId],
       );
@@ -281,7 +302,10 @@ router.post('/assets/transfer-requests/:id/receive', async (req, res, next) => {
       if (assetRow.status === 'disposed') {
         throw new AppError('CONFLICT', '已处置资产不能接收调拨', 409);
       }
-      if ((assetRow.location ?? '') !== (reqRow.from_location ?? '')) {
+      const fromSame = reqRow.from_location_id
+        ? String(assetRow.location_id ?? '') === String(reqRow.from_location_id)
+        : (assetRow.location ?? '') === (reqRow.from_location ?? '');
+      if (!fromSame) {
         throw new AppError(
           'CONFLICT',
           `资产当前位置“${assetRow.location ?? '空'}”与申请时“${reqRow.from_location ?? '空'}”不一致，请取消该申请后按当前位置重新发起`,
@@ -301,12 +325,17 @@ router.post('/assets/transfer-requests/:id/receive', async (req, res, next) => {
         );
       }
       const a = await client.query(
-        `UPDATE asset SET location=$3, updated_at=now()
+        `UPDATE asset
+            SET location=$3,
+                location_id=COALESCE($5::uuid, location_id),
+                updated_at=now()
           WHERE id=$1 AND tenant_id=$2
             AND location IS NOT DISTINCT FROM $4
+            AND ($5::uuid IS NULL OR location_id IS NOT DISTINCT FROM $6::uuid)
             AND status <> 'disposed'
-          RETURNING id, asset_no, name, location, status`,
-        [reqRow.asset_id, tenantId, reqRow.to_location, reqRow.from_location],
+          RETURNING id, asset_no, name, location, location_id, status`,
+        [reqRow.asset_id, tenantId, reqRow.to_location, reqRow.from_location,
+          reqRow.to_location_id, reqRow.from_location_id],
       );
       if (a.rowCount === 0) {
         throw new AppError('CONFLICT', '资产位置或状态已变化，请刷新后重试', 409);

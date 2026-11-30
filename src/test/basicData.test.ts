@@ -97,6 +97,63 @@ describe('location / reporter CRUD', () => {
     expect(sqls.some((s) => s.includes('INSERT INTO location_dict'))).toBe(true);
   });
 
+  it('POST location：上级位置合法时 201；上级不存在时 400，不落库', async () => {
+    const parentId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    scripted = [
+      { match: /SELECT id FROM location_dict/, rows: [{ id: parentId }] },
+      { match: /INSERT INTO location_dict/, rows: [{ id: 'loc-child', code: '3F-A01', name: '三楼会议室', parent_id: parentId }] },
+    ];
+    const ok = await fetch(`${base}/basic-data/location`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: '3F-A01', name: '三楼会议室', parent_id: parentId }),
+    });
+    expect(ok.status).toBe(201);
+
+    calls.length = 0;
+    scripted = [];
+    const bad = await fetch(`${base}/basic-data/location`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: '3F-A02', name: '不存在的上级节点', parent_id: parentId }),
+    });
+    expect(bad.status).toBe(400);
+    expect(calls.some((c) => c.sql.includes('INSERT INTO location_dict'))).toBe(false);
+  });
+
+  it('PUT location 上级成环 → 400；DELETE 有下级 → 409', async () => {
+    const parentId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    scripted = [
+      { match: /SELECT \* FROM location_dict/, rows: [{ id: 'loc-1', code: '3F-A01', name: '三楼会议室' }] },
+      { match: /SELECT id FROM location_dict/, rows: [{ id: parentId }] },
+      { match: /WITH RECURSIVE sub/, rows: [{ '?column?': 1 }] },
+    ];
+    const cycle = await fetch(`${base}/basic-data/location/loc-1`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parent_id: parentId }),
+    });
+    expect(cycle.status).toBe(400);
+    expect(calls.some((c) => c.sql.includes('UPDATE location_dict SET'))).toBe(false);
+
+    calls.length = 0;
+    scripted = [{ match: /SELECT 1 FROM location_dict/, rows: [{ '?column?': 1 }] }];
+    const del = await fetch(`${base}/basic-data/location/loc-1`, { method: 'DELETE' });
+    expect(del.status).toBe(409);
+    expect(calls.some((c) => c.sql.includes('DELETE FROM location_dict'))).toBe(false);
+  });
+
+  it('asset_category 走同一套主数据维护接口', async () => {
+    scripted = [{ match: /INSERT INTO asset_category/, rows: [{ id: 'cat-1', name: '医疗设备', sort_order: 10 }] }];
+    const r = await fetch(`${base}/basic-data/asset_category`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '医疗设备', sort_order: 10 }),
+    });
+    expect(r.status).toBe(201);
+    expect(calls.some((c) => c.sql.includes('INSERT INTO asset_category'))).toBe(true);
+  });
+
   it('POST reporter：201；非法手机号 → 422；非法 uuid 引用 → 422', async () => {
     scripted = [{ match: /INSERT INTO reporter_dict/, rows: [{ id: 'rep-1', code: 'zhangsan', name: '张三', phone: '13800001234' }] }];
     const ok = await fetch(`${base}/basic-data/reporter`, {

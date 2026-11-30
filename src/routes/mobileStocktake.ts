@@ -21,6 +21,7 @@ import {
   preloadScanCache,
   flushScanLogs,
   processScan,
+  enrichScanMaster,
   workerDepartmentId,
   canAccessStocktake,
   assertStocktakeAccess,
@@ -240,7 +241,8 @@ router.post('/mobile/stocktakes/:id/scan', async (req, res, next) => {
       const plan = await getPlan(client, tenantId, req.params.id, true);
       const { deptId } = await mobileContext(client, tenantId, auth);
       assertStocktakeAccess(plan, auth, deptId);
-      const result = await processScan(client, tenantId, plan, b, actorOf(auth), {
+      const input = await enrichScanMaster(client, tenantId, b);
+      const result = await processScan(client, tenantId, plan, input, actorOf(auth), {
         channel: auth.channel ?? 'h5',
       });
       const stats = await statsFor(client, tenantId, plan.id);
@@ -265,7 +267,7 @@ router.post('/mobile/stocktakes/:id/scan-batch', async (req, res, next) => {
       const logs: ScanLogRow[] = [];
       const results: Array<{ kind: 'asset' | 'surplus'; item: any; duplicate?: boolean }> = [];
       for (const raw of b.items) {
-        const input = { ...raw, scan_method: raw.scan_method ?? b.scan_method };
+        const input = await enrichScanMaster(client, tenantId, { ...raw, scan_method: raw.scan_method ?? b.scan_method });
         results.push(await processScan(client, tenantId, plan, input, actorOf(auth), {
           cache,
           logCollector: logs,

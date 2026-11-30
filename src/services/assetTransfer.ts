@@ -4,6 +4,7 @@
 import type { PoolClient } from 'pg';
 import { AppError } from '../middleware/error.js';
 import { emitDomainEvent } from '../db/eventBus.js';
+import { locationPath } from './assetMasterData.js';
 
 export interface AssetTransferRequestRow {
   id: string;
@@ -20,21 +21,38 @@ export interface AssetTransferRequestRow {
 export async function createAssetTransferRequest(
   client: PoolClient,
   tenantId: string,
-  input: { assetId: string; toLocation: string; reason?: string | null; actor: string },
+  input: { assetId: string; toLocationId?: string; toLocation?: string; reason?: string | null; actor: string },
 ): Promise<AssetTransferRequestRow> {
-  const toLocation = input.toLocation.trim();
-  if (!toLocation) throw new AppError('BAD_PARAM', 'to_location is required', 400);
+  // 新 UI 传 toLocationId；旧文本仅兼容历史调用，但必须命中位置主数据，不接受自由文本。
+  let toLocationId = input.toLocationId ?? null;
+  if (!toLocationId && input.toLocation) {
+    const hit = await client.query(
+      `SELECT id FROM location_dict
+        WHERE tenant_id=$1 AND (name=$2 OR code=$2) AND enabled=true LIMIT 1`,
+      [tenantId, input.toLocation.trim()],
+    );
+    if (hit.rowCount === 0) throw new AppError('BAD_PARAM', '目标位置不在主数据中，请从位置主数据选择', 400);
+    toLocationId = hit.rows[0].id;
+  }
+  if (!toLocationId) throw new AppError('BAD_PARAM', 'to_location_id is required', 400);
+  const target = await client.query(
+    `SELECT id FROM location_dict WHERE tenant_id=$1 AND id=$2 AND enabled=true LIMIT 1`,
+    [tenantId, toLocationId],
+  );
+  if (target.rowCount === 0) throw new AppError('BAD_PARAM', '目标位置不存在或已停用', 400);
+  const toLocation = await locationPath(client, tenantId, toLocationId);
+  if (!toLocation) throw new AppError('BAD_PARAM', '目标位置不存在或已停用', 400);
 
   // 锁资产行：借出/调拨创建都先拿同一把行锁，避免两笔并发创建都通过
   // “无 active loan / 无 active transfer”检查后同时落库。
-  const a = await client.query<{ id: string; location: string | null; status: string }>(
-    `SELECT id, location, status FROM asset WHERE id=$1 AND tenant_id=$2 FOR UPDATE`,
+  const a = await client.query<{ id: string; location: string | null; location_id: string | null; status: string }>(
+    `SELECT id, location, location_id, status FROM asset WHERE id=$1 AND tenant_id=$2 FOR UPDATE`,
     [input.assetId, tenantId],
   );
   if (a.rowCount === 0) throw new AppError('NOT_FOUND', 'asset not found', 404);
   const asset = a.rows[0];
   if (asset.status === 'disposed') throw new AppError('CONFLICT', '已处置资产不能调拨', 409);
-  if ((asset.location ?? '') === toLocation) {
+  if ((asset.location_id && asset.location_id === toLocationId) || (!asset.location_id && (asset.location ?? '') === toLocation)) {
     throw new AppError('BAD_PARAM', '目标位置与当前位置相同', 400);
   }
 
@@ -58,9 +76,11 @@ export async function createAssetTransferRequest(
 
   const r = await client.query<AssetTransferRequestRow>(
     `INSERT INTO asset_transfer_request
-       (tenant_id, asset_id, from_location, to_location, reason, status, requested_by)
-     VALUES ($1,$2,$3,$4,$5,'pending',$6) RETURNING *`,
-    [tenantId, input.assetId, asset.location, toLocation, input.reason ?? null, input.actor],
+       (tenant_id, asset_id, from_location, to_location, from_location_id, to_location_id,
+        reason, status, requested_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8) RETURNING *`,
+    [tenantId, input.assetId, asset.location, toLocation, asset.location_id, toLocationId,
+      input.reason ?? null, input.actor],
   );
   await emitDomainEvent(client, {
     tenantId,

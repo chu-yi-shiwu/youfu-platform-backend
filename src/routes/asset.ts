@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { randomUUID } from 'crypto';
 import { withTenantClient } from '../db/pool.js';
 import { AppError } from '../middleware/error.js';
-import { requirePermission } from '../middleware/role.js';
+import { requireAnyPermission, requirePermission } from '../middleware/role.js';
 import { createLinkedWorkOrder } from '../services/linkedWorkOrder.js';
 import { mergeAssetTimeline } from '../services/assetTimeline.js';
 import { withRowSavepoint } from '../services/rowSavepoint.js';
@@ -26,6 +26,13 @@ import { mimeForUploadExt } from '../services/uploadPolicy.js';
 import { buildSafeUploadPath } from './uploads.js';
 import { UPLOAD_ROOT, UPLOAD_MAX_BYTES } from './upload.js';
 import { emitDomainEvent } from '../db/eventBus.js';
+import {
+  getAssetMasterOptions,
+  loadMasterLookups,
+  lookupMaster,
+  resolveAssetMaster,
+  type AssetMasterResolved,
+} from '../services/assetMasterData.js';
 import { parseCsv, csvHeader, csvRowLine, csvHeaderMap, csvParseRow, csvDateOnly, type CsvField } from '../services/csvUtil.js';
 
 import { requireModuleWrites } from '../middleware/moduleGuard.js';
@@ -51,9 +58,64 @@ const assetSchema = z.object({
   responsible_user: z.string().max(100).optional(), // 责任人
   department: z.string().max(100).optional(), // 使用/归属部门
   warranty_until: z.string().optional(), // 保修截止日（YYYY-MM-DD）
-  warranty_vendor: z.string().max(200).optional(), // 保修方
+  warranty_vendor: z.string().max(200).optional(), // 保修方（旧文本；新写入从 warranty_supplier_id 派生）
   useful_life_months: z.number().int().min(1).max(600).optional(), // 折旧年限（月）
+  // 主数据 ID（新写入的唯一输入）。旧文本字段仅用于兼容历史/CSV，由服务端解析后落 ID。
+  department_id: z.string().uuid().nullable().optional(),
+  responsible_worker_id: z.string().max(100).nullable().optional(),
+  location_id: z.string().uuid().nullable().optional(),
+  category_id: z.string().uuid().nullable().optional(),
+  supplier_id: z.string().uuid().nullable().optional(),
+  warranty_supplier_id: z.string().uuid().nullable().optional(),
 });
+
+/**
+ * 兼容历史文本/CSV：如果没给 ID 但给了名称，按主数据名称/编码解析；
+ * 解析不到直接报错，绝不把自由文本落库。新 UI 一律传 ID。
+ */
+async function resolveAssetInput(
+  client: any,
+  tenantId: string,
+  b: any,
+  lookups?: Awaited<ReturnType<typeof loadMasterLookups>>,
+): Promise<AssetMasterResolved> {
+  const ids = {
+    department_id: b.department_id ?? null,
+    responsible_worker_id: b.responsible_worker_id ?? null,
+    location_id: b.location_id ?? null,
+    category_id: b.category_id ?? null,
+    supplier_id: b.supplier_id ?? null,
+    warranty_supplier_id: b.warranty_supplier_id ?? null,
+  };
+  const needLookup = (!ids.department_id && b.department)
+    || (!ids.responsible_worker_id && b.responsible_user)
+    || (!ids.location_id && b.location)
+    || (!ids.category_id && b.financial_category)
+    || (!ids.supplier_id && b.supplier)
+    || (!ids.warranty_supplier_id && b.warranty_vendor);
+  const lk = needLookup ? (lookups ?? await loadMasterLookups(client, tenantId)) : null;
+  const mapOne = (
+    id: string | null,
+    text: string | null | undefined,
+    lookup: { byName: Map<string, string>; byCode: Map<string, string> } | undefined,
+    label: string,
+  ) => {
+    if (id) return id;
+    if (!text) return null;
+    const hit = lookup ? lookupMaster(lookup, text) : { id: null, ambiguous: false };
+    if (!hit.id) {
+      throw new AppError('BAD_PARAM', `${label}“${text}”不在主数据中，请从主数据选择或先在基础数据补录`, 400);
+    }
+    return hit.id;
+  };
+  ids.department_id = mapOne(ids.department_id, b.department, lk?.departments, '部门');
+  ids.responsible_worker_id = mapOne(ids.responsible_worker_id, b.responsible_user, lk?.workers, '责任人');
+  ids.location_id = mapOne(ids.location_id, b.location, lk?.locations, '位置');
+  ids.category_id = mapOne(ids.category_id, b.financial_category, lk?.categories, '财务分类');
+  ids.supplier_id = mapOne(ids.supplier_id, b.supplier, lk?.suppliers, '供应商');
+  ids.warranty_supplier_id = mapOne(ids.warranty_supplier_id, b.warranty_vendor, lk?.suppliers, '保修商');
+  return resolveAssetMaster(client, tenantId, ids);
+}
 
 router.get('/assets', async (req, res, next) => {
   try {
@@ -69,9 +131,31 @@ router.get('/assets', async (req, res, next) => {
     if (pinyin) add('a.pinyin ILIKE ?', `%${pinyin}%`);
     if (location) add('a.location = ?', location);
     if (status) add('a.status = ?', status);
-    const { department, responsible_user } = req.query as Record<string, string>;
+    const {
+      department, responsible_user,
+      department_id, responsible_worker_id, location_id, category_id, supplier_id,
+    } = req.query as Record<string, string>;
     if (department) add('a.department = ?', department);
     if (responsible_user) add('a.responsible_user ILIKE ?', `%${responsible_user}%`);
+    if (department_id) add('a.department_id = ?', department_id);
+    if (responsible_worker_id) add('a.responsible_worker_id = ?', responsible_worker_id);
+    if (location_id) {
+      // 位置是树：选“楼栋/楼层”时包含所有下级房间，不要求资产逐个挂到父节点。
+      params.push(location_id);
+      clauses.push(
+        `a.location_id IN (
+           WITH RECURSIVE loc_tree AS (
+             SELECT id FROM location_dict WHERE tenant_id=$1 AND id=$${params.length}
+             UNION ALL
+             SELECT l.id FROM location_dict l
+               JOIN loc_tree t ON l.parent_id=t.id AND l.tenant_id=$1
+           )
+           SELECT id FROM loc_tree
+         )`,
+      );
+    }
+    if (category_id) add('a.category_id = ?', category_id);
+    if (supplier_id) add('a.supplier_id = ?', supplier_id);
     // #565 P1：扫资产码过滤（资产编号 / 二维码 / 序列号任一匹配），供小程序 worker 扫资产码看档案。
     if (code) {
       const c = String(code).trim();
@@ -88,12 +172,24 @@ router.get('/assets', async (req, res, next) => {
       client
         .query(
           `SELECT a.*,
+                  d.name AS department_name,
+                  w.name AS responsible_name,
+                  loc.name AS location_name,
+                  c.name AS category_name,
+                  s.name AS supplier_name,
+                  ws.name AS warranty_supplier_name,
                   l.id AS active_loan_id,
                   l.borrower_name AS active_borrower,
                   l.borrower_phone AS active_borrower_phone,
                   l.due_at AS active_loan_due_at,
                   (l.due_at IS NOT NULL AND l.due_at < now()) AS active_loan_overdue
              FROM asset a
+             LEFT JOIN dept d ON d.id = a.department_id AND d.tenant_id = a.tenant_id
+             LEFT JOIN worker w ON w.id = a.responsible_worker_id AND w.tenant_id = a.tenant_id
+             LEFT JOIN location_dict loc ON loc.id = a.location_id AND loc.tenant_id = a.tenant_id
+             LEFT JOIN asset_category c ON c.id = a.category_id AND c.tenant_id = a.tenant_id
+             LEFT JOIN supplier s ON s.id = a.supplier_id AND s.tenant_id = a.tenant_id
+             LEFT JOIN supplier ws ON ws.id = a.warranty_supplier_id AND ws.tenant_id = a.tenant_id
              LEFT JOIN asset_loan l
                ON l.tenant_id = a.tenant_id AND l.asset_id = a.id AND l.status = 'borrowed'
             WHERE ${clauses.join(' AND ')}
@@ -134,6 +230,21 @@ router.get('/assets/scope-options', async (req, res, next) => {
   }
 });
 
+// 资产表单/借出/盘点共用的主数据选项（ID + 名称/路径）。
+// 与 scope-options 分开：旧接口继续兼容，新前端统一用 ID。
+router.get('/assets/master-options', async (req, res, next) => {
+  try {
+    const auth = res.locals.auth;
+    const out = await withTenantClient(auth.tenantId, async (client) => {
+      await requireAnyPermission(auth, client, ['asset.manage', 'asset.stocktake.execute', 'asset.loan.execute']);
+      return getAssetMasterOptions(client, auth.tenantId);
+    });
+    return res.json({ ok: true, code: 0, ...out });
+  } catch (e) {
+    next(e);
+  }
+});
+
 router.post('/assets', async (req, res, next) => {
   try {
     const auth = res.locals.auth;
@@ -146,29 +257,41 @@ router.post('/assets', async (req, res, next) => {
     const assetNo = `ASSET-${id.slice(0, 8).toUpperCase()}`;
     const item = await withTenantClient(tenantId, async (client) => {
       await requirePermission(auth, client, 'asset.manage'); // E-9：资产建档归口 asset.manage（默认仅 admin）
+      const master = await resolveAssetInput(client, tenantId, b);
       const r = await client.query(
-        `INSERT INTO asset (tenant_id, asset_no, name, model, pinyin, location, status, has_sno, sno, qr_code, financial_category, price, supplier, purchase_date, responsible_user, department, warranty_until, warranty_vendor, useful_life_months)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
+        `INSERT INTO asset
+           (tenant_id, asset_no, name, model, pinyin, location, status, has_sno, sno, qr_code,
+            financial_category, price, supplier, purchase_date, responsible_user, department,
+            warranty_until, warranty_vendor, useful_life_months,
+            department_id, responsible_worker_id, location_id, category_id, supplier_id, warranty_supplier_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
+         RETURNING *`,
         [
           tenantId,
           assetNo,
           b.name,
           b.model ?? null,
           b.pinyin ?? null,
-          b.location ?? null,
+          master.location,
           b.status ?? 'in_use',
           b.has_sno ?? false,
           b.sno ?? null,
           `AST-${assetNo}`, // 二维码内容：AST-<资产编号>
-          b.financial_category ?? null,
+          master.financial_category,
           b.price ?? null,
-          b.supplier ?? null,
+          master.supplier,
           b.purchase_date ?? null,
-          b.responsible_user ?? null,
-          b.department ?? null,
+          master.responsible_user,
+          master.department,
           b.warranty_until ?? null,
-          b.warranty_vendor ?? null,
+          master.warranty_vendor,
           b.useful_life_months ?? null,
+          master.department_id,
+          master.responsible_worker_id,
+          master.location_id,
+          master.category_id,
+          master.supplier_id,
+          master.warranty_supplier_id,
         ],
       );
       await emitDomainEvent(client, {
@@ -208,22 +331,45 @@ router.put('/assets/:id', async (req, res, next) => {
         params.push(v);
         sets.push(`${col} = $${params.length}`);
       };
+      const masterProvided = [
+        'department', 'department_id', 'responsible_user', 'responsible_worker_id',
+        'location', 'location_id', 'financial_category', 'category_id',
+        'supplier', 'supplier_id', 'warranty_vendor', 'warranty_supplier_id',
+      ].some((k) => (b as Record<string, unknown>)[k] !== undefined);
+      const master = masterProvided ? await resolveAssetInput(client, tenantId, b) : null;
+      const setMaster = (idCol: string, textCol: string, id: string | null, text: string | null, provided: boolean) => {
+        if (!provided) return;
+        set(idCol, id);
+        set(textCol, text);
+      };
       if (b.name !== undefined) set('name', b.name);
       if (b.model !== undefined) set('model', b.model);
       if (b.pinyin !== undefined) set('pinyin', b.pinyin);
-      if (b.location !== undefined) set('location', b.location);
       if (b.status !== undefined) set('status', b.status);
       if (b.has_sno !== undefined) set('has_sno', b.has_sno);
       if (b.sno !== undefined) set('sno', b.sno);
-      if (b.financial_category !== undefined) set('financial_category', b.financial_category);
       if (b.price !== undefined) set('price', b.price);
-      if (b.supplier !== undefined) set('supplier', b.supplier);
       if (b.purchase_date !== undefined) set('purchase_date', b.purchase_date);
-      if (b.responsible_user !== undefined) set('responsible_user', b.responsible_user);
-      if (b.department !== undefined) set('department', b.department);
       if (b.warranty_until !== undefined) set('warranty_until', b.warranty_until);
-      if (b.warranty_vendor !== undefined) set('warranty_vendor', b.warranty_vendor);
       if (b.useful_life_months !== undefined) set('useful_life_months', b.useful_life_months);
+      setMaster('department_id', 'department',
+        master?.department_id ?? null, master?.department ?? null,
+        b.department !== undefined || b.department_id !== undefined);
+      setMaster('responsible_worker_id', 'responsible_user',
+        master?.responsible_worker_id ?? null, master?.responsible_user ?? null,
+        b.responsible_user !== undefined || b.responsible_worker_id !== undefined);
+      setMaster('location_id', 'location',
+        master?.location_id ?? null, master?.location ?? null,
+        b.location !== undefined || b.location_id !== undefined);
+      setMaster('category_id', 'financial_category',
+        master?.category_id ?? null, master?.financial_category ?? null,
+        b.financial_category !== undefined || b.category_id !== undefined);
+      setMaster('supplier_id', 'supplier',
+        master?.supplier_id ?? null, master?.supplier ?? null,
+        b.supplier !== undefined || b.supplier_id !== undefined);
+      setMaster('warranty_supplier_id', 'warranty_vendor',
+        master?.warranty_supplier_id ?? null, master?.warranty_vendor ?? null,
+        b.warranty_vendor !== undefined || b.warranty_supplier_id !== undefined);
       if (sets.length === 0) return cur.rows[0];
       sets.push('updated_at = now()');
       const r = await client.query(
@@ -264,15 +410,19 @@ router.post('/assets/:id/transfer', async (req, res, next) => {
     const auth = res.locals.auth;
     const tenantId = auth.tenantId;
     const b = z.object({
-      location: z.string().min(1).optional(),
-      to_location: z.string().min(1).optional(),
+      to_location_id: z.string().uuid().optional(),
+      location: z.string().min(1).optional(), // 旧文本，仅兼容
+      to_location: z.string().min(1).optional(), // 旧文本，仅兼容
       reason: z.string().max(500).optional(),
-    }).refine((v) => !!(v.to_location || v.location), { message: 'to_location/location is required' }).parse(req.body);
+    }).refine((v) => !!(v.to_location_id || v.to_location || v.location), {
+      message: 'to_location_id is required',
+    }).parse(req.body);
     const item = await withTenantClient(tenantId, async (client) => {
       await requirePermission(auth, client, 'asset.manage');
       return createAssetTransferRequest(client, tenantId, {
         assetId: req.params.id,
-        toLocation: (b.to_location ?? b.location)!,
+        toLocationId: b.to_location_id,
+        toLocation: b.to_location ?? b.location,
         reason: b.reason,
         actor: auth.username ?? auth.userId ?? auth.role ?? 'system',
       });
@@ -621,14 +771,29 @@ router.get('/assets/:id/history', async (req, res, next) => {
 });
 
 // ============ 维保台账（asset_maintenance） ============
+const MAINT_TYPES = ['保养', '维修', '校准', '巡检', '其他'] as const;
 const maintSchema = z.object({
   maintain_date: z.string().optional(),
-  type: z.string().optional(),
+  type: z.enum(MAINT_TYPES).optional(),
   cost: z.union([z.number(), z.string()]).optional(),
-  vendor: z.string().optional(),
+  vendor: z.string().trim().min(1).max(200).optional(),
   note: z.string().optional(),
   next_due: z.string().optional(), // 下次维保计划日（YYYY-MM-DD）
 });
+
+/** 维保供应商复用 supplier 主数据；自由文本直接拒绝，避免与资产供应商两套口径。 */
+async function resolveMaintVendor(client: any, tenantId: string, vendor: string | undefined) {
+  if (vendor === undefined) return undefined;
+  const r = await client.query(
+    `SELECT name FROM supplier
+      WHERE tenant_id=$1 AND enabled=true AND (name=$2 OR id::text=$2)
+      LIMIT 2`,
+    [tenantId, vendor],
+  );
+  if (r.rowCount === 0) throw new AppError('BAD_PARAM', '维保供应商不在主数据中，请先在基础数据补录', 400);
+  if (r.rowCount > 1) throw new AppError('BAD_PARAM', '维保供应商名称重复，请用主数据 ID 选择', 400);
+  return r.rows[0].name as string;
+}
 
 router.get('/assets/:id/maintenance', async (req, res, next) => {
   try {
@@ -656,10 +821,11 @@ router.post('/assets/:id/maintenance', async (req, res, next) => {
       await requirePermission(auth, client, 'asset.manage');
       const a = await client.query(`SELECT id FROM asset WHERE id=$1 AND tenant_id=$2`, [req.params.id, tenantId]);
       if (a.rowCount === 0) throw new AppError('NOT_FOUND', 'asset not found', 404);
+      const vendor = b.vendor !== undefined ? await resolveMaintVendor(client, tenantId, b.vendor) : null;
       const r = await client.query(
         `INSERT INTO asset_maintenance (tenant_id, asset_id, maintain_date, type, cost, vendor, note, next_due)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-        [tenantId, req.params.id, b.maintain_date ?? null, b.type ?? null, b.cost ?? null, b.vendor ?? null, b.note ?? null, b.next_due ?? null],
+        [tenantId, req.params.id, b.maintain_date ?? null, b.type ?? null, b.cost ?? null, vendor ?? null, b.note ?? null, b.next_due ?? null],
       );
       await emitDomainEvent(client, {
         tenantId,
@@ -692,7 +858,7 @@ router.put('/assets/maintenance/:mid', async (req, res, next) => {
       if (b.maintain_date !== undefined) set('maintain_date', b.maintain_date);
       if (b.type !== undefined) set('type', b.type);
       if (b.cost !== undefined) set('cost', b.cost);
-      if (b.vendor !== undefined) set('vendor', b.vendor);
+      if (b.vendor !== undefined) set('vendor', await resolveMaintVendor(client, tenantId, b.vendor));
       if (b.note !== undefined) set('note', b.note);
       if (b.next_due !== undefined) set('next_due', b.next_due);
       if (sets.length === 0) return cur.rows[0];
@@ -842,6 +1008,17 @@ router.post('/assets/import', async (req, res, next) => {
     const errors: Array<{ row: number; reason: string }> = [];
     await withTenantClient(tenantId, async (client) => {
       await requirePermission(auth, client, 'asset.manage');
+      const lookups = await loadMasterLookups(client, tenantId);
+      const resolve = (
+        lookup: { byName: Map<string, string>; byCode: Map<string, string> },
+        value: string | undefined,
+        label: string,
+      ) => {
+        if (!value) return null;
+        const hit = lookupMaster(lookup, value);
+        if (!hit.id) throw new Error(`${label}“${value}”不在主数据中（${hit.ambiguous ? '名称重复' : '请先在基础数据补录'}）`);
+        return hit.id;
+      };
       for (let i = 0; i < dataRows.length; i++) {
         const obj = csvParseRow(dataRows[i], headerMap);
         if (!obj.name) { errors.push({ row: i + 2, reason: '缺少资产名称' }); continue; }
@@ -849,10 +1026,42 @@ router.post('/assets/import', async (req, res, next) => {
           await withRowSavepoint(client, async () => {
             const id = randomUUID();
             const assetNo = obj.asset_no || `ASSET-${id.slice(0, 8).toUpperCase()}`;
+            const s = (v: unknown) => (typeof v === 'string' ? v : '');
+            const departmentId = resolve(lookups.departments, s(obj.department), '部门');
+            const workerId = resolve(lookups.workers, s(obj.responsible_user), '责任人');
+            const locationId = resolve(lookups.locations, s(obj.location), '位置');
+            const categoryId = resolve(lookups.categories, s(obj.financial_category), '财务分类');
+            const supplierId = resolve(lookups.suppliers, s(obj.supplier), '供应商');
+            const warrantySupplierId = resolve(lookups.suppliers, s(obj.warranty_vendor), '保修商');
+            // 文本列是主数据快照，不能把 CSV 原文写回去：统一由服务端按 ID 取规范名称/路径。
+            const master = await resolveAssetMaster(client, tenantId, {
+              department_id: departmentId,
+              responsible_worker_id: workerId,
+              location_id: locationId,
+              category_id: categoryId,
+              supplier_id: supplierId,
+              warranty_supplier_id: warrantySupplierId,
+            });
+            const canonical: Record<string, string | null> = {
+              department: master.department,
+              responsible_user: master.responsible_user,
+              location: master.location,
+              financial_category: master.financial_category,
+              supplier: master.supplier,
+              warranty_vendor: master.warranty_vendor,
+            };
             const keys = ASSET_CSV_FIELDS.map((f) => f.key).filter((k) => k !== 'asset_no');
-            const cols = ['id', 'tenant_id', 'asset_no', 'qr_code', ...keys];
+            const masterCols = [
+              'department_id', 'responsible_worker_id', 'location_id',
+              'category_id', 'supplier_id', 'warranty_supplier_id',
+            ];
+            const cols = ['id', 'tenant_id', 'asset_no', 'qr_code', ...keys, ...masterCols];
             const ph = cols.map((_, n) => `$${n + 1}`).join(', ');
-            const vals = [id, tenantId, assetNo, `AST-${assetNo}`, ...keys.map((k) => obj[k] ?? null)];
+            const vals = [
+              id, tenantId, assetNo, `AST-${assetNo}`,
+              ...keys.map((k) => (k in canonical ? canonical[k] : obj[k] ?? null)),
+              departmentId, workerId, locationId, categoryId, supplierId, warrantySupplierId,
+            ];
             await client.query(`INSERT INTO asset (${cols.join(', ')}) VALUES (${ph})`, vals);
             await emitDomainEvent(client, {
               tenantId,
@@ -1031,15 +1240,25 @@ router.get('/assets/stats', async (req, res, next) => {
         [tenantId],
       );
       const byDepartment = await client.query(
-        `SELECT coalesce(nullif(department,''), '未分部门') AS department, count(*)::int AS count,
-                coalesce(sum(price),0)::text AS purchase_total
-           FROM asset WHERE tenant_id=$1 GROUP BY 1 ORDER BY 2 DESC`,
+        `SELECT COALESCE(d.name, nullif(a.department,''), '未分部门') AS department,
+                count(*)::int AS count,
+                coalesce(sum(a.price),0)::text AS purchase_total
+           FROM asset a
+           LEFT JOIN dept d ON d.id=a.department_id AND d.tenant_id=a.tenant_id
+          WHERE a.tenant_id=$1
+          GROUP BY d.id, COALESCE(d.name, nullif(a.department,''), '未分部门')
+          ORDER BY 2 DESC`,
         [tenantId],
       );
       const byCategory = await client.query(
-        `SELECT coalesce(nullif(financial_category,''), '未分类') AS category, count(*)::int AS count,
-                coalesce(sum(price),0)::text AS purchase_total
-           FROM asset WHERE tenant_id=$1 GROUP BY 1 ORDER BY 2 DESC`,
+        `SELECT COALESCE(c.name, nullif(a.financial_category,''), '未分类') AS category,
+                count(*)::int AS count,
+                coalesce(sum(a.price),0)::text AS purchase_total
+           FROM asset a
+           LEFT JOIN asset_category c ON c.id=a.category_id AND c.tenant_id=a.tenant_id
+          WHERE a.tenant_id=$1
+          GROUP BY c.id, COALESCE(c.name, nullif(a.financial_category,''), '未分类')
+          ORDER BY 2 DESC`,
         [tenantId],
       );
       // 直线折旧：仅对同时配置 购置金额 / 购置日期 / 折旧年限 的未处置资产计算，避免凭空造假数据。
@@ -1133,12 +1352,40 @@ router.post('/assets/batch', async (req, res, next) => {
         const sets: string[] = [];
         const params: unknown[] = [id, tenantId];
         const set = (col: string, v: unknown) => { params.push(v); sets.push(`${col} = $${params.length}`); };
+        const masterProvided = [
+          'department', 'department_id', 'responsible_user', 'responsible_worker_id',
+          'location', 'location_id', 'financial_category', 'category_id',
+          'supplier', 'supplier_id', 'warranty_vendor', 'warranty_supplier_id',
+        ].some((k) => (patch as Record<string, unknown>)[k] !== undefined);
+        const master = masterProvided ? await resolveAssetInput(client, tenantId, patch) : null;
+        const setMaster = (idCol: string, textCol: string, mid: string | null, text: string | null, provided: boolean) => {
+          if (!provided) return;
+          set(idCol, mid);
+          set(textCol, text);
+        };
         const fields: Array<keyof typeof patch> = [
-          'name', 'model', 'pinyin', 'location', 'status', 'has_sno', 'sno',
-          'financial_category', 'price', 'supplier', 'purchase_date',
-          'responsible_user', 'department', 'warranty_until', 'warranty_vendor', 'useful_life_months',
+          'name', 'model', 'pinyin', 'status', 'has_sno', 'sno',
+          'price', 'purchase_date', 'warranty_until', 'useful_life_months',
         ];
         for (const f of fields) if (patch[f] !== undefined) set(String(f), patch[f]);
+        setMaster('department_id', 'department',
+          master?.department_id ?? null, master?.department ?? null,
+          patch.department !== undefined || patch.department_id !== undefined);
+        setMaster('responsible_worker_id', 'responsible_user',
+          master?.responsible_worker_id ?? null, master?.responsible_user ?? null,
+          patch.responsible_user !== undefined || patch.responsible_worker_id !== undefined);
+        setMaster('location_id', 'location',
+          master?.location_id ?? null, master?.location ?? null,
+          patch.location !== undefined || patch.location_id !== undefined);
+        setMaster('category_id', 'financial_category',
+          master?.category_id ?? null, master?.financial_category ?? null,
+          patch.financial_category !== undefined || patch.category_id !== undefined);
+        setMaster('supplier_id', 'supplier',
+          master?.supplier_id ?? null, master?.supplier ?? null,
+          patch.supplier !== undefined || patch.supplier_id !== undefined);
+        setMaster('warranty_supplier_id', 'warranty_vendor',
+          master?.warranty_supplier_id ?? null, master?.warranty_vendor ?? null,
+          patch.warranty_vendor !== undefined || patch.warranty_supplier_id !== undefined);
         if (sets.length === 0) { skipped.push({ id, reason: '无变更字段' }); continue; }
         sets.push('updated_at = now()');
         await client.query(`UPDATE asset SET ${sets.join(', ')} WHERE id=$1 AND tenant_id=$2`, params);
@@ -1294,12 +1541,24 @@ router.get('/assets/:id', async (req, res, next) => {
     const item = await withTenantClient(tenantId, async (client) => {
       const r = await client.query(
         `SELECT a.*,
+                d.name AS department_name,
+                w.name AS responsible_name,
+                loc.name AS location_name,
+                c.name AS category_name,
+                s.name AS supplier_name,
+                ws.name AS warranty_supplier_name,
                 l.id AS active_loan_id,
                 l.borrower_name AS active_borrower,
                 l.borrower_phone AS active_borrower_phone,
                 l.due_at AS active_loan_due_at,
                 (l.due_at IS NOT NULL AND l.due_at < now()) AS active_loan_overdue
            FROM asset a
+           LEFT JOIN dept d ON d.id = a.department_id AND d.tenant_id = a.tenant_id
+           LEFT JOIN worker w ON w.id = a.responsible_worker_id AND w.tenant_id = a.tenant_id
+           LEFT JOIN location_dict loc ON loc.id = a.location_id AND loc.tenant_id = a.tenant_id
+           LEFT JOIN asset_category c ON c.id = a.category_id AND c.tenant_id = a.tenant_id
+           LEFT JOIN supplier s ON s.id = a.supplier_id AND s.tenant_id = a.tenant_id
+           LEFT JOIN supplier ws ON ws.id = a.warranty_supplier_id AND ws.tenant_id = a.tenant_id
            LEFT JOIN asset_loan l
              ON l.tenant_id = a.tenant_id AND l.asset_id = a.id AND l.status = 'borrowed'
           WHERE a.id=$1 AND a.tenant_id=$2`,

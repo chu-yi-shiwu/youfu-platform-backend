@@ -60,14 +60,57 @@ beforeAll(async () => {
       status text NOT NULL DEFAULT 'in_use',
       responsible_user text,
       financial_category text,
+      department_id uuid,
+      responsible_worker_id text,
+      location_id uuid,
+      category_id uuid,
+      supplier_id uuid,
+      warranty_supplier_id uuid,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE dept (
+      id uuid PRIMARY KEY,
+      tenant_id text NOT NULL,
+      name text NOT NULL,
+      enabled boolean NOT NULL DEFAULT true
+    );
+    CREATE TABLE worker (
+      id text PRIMARY KEY,
+      tenant_id text NOT NULL,
+      name text NOT NULL,
+      phone text,
+      department_id uuid,
+      active boolean NOT NULL DEFAULT true
+    );
+    CREATE TABLE location_dict (
+      id uuid PRIMARY KEY,
+      tenant_id text NOT NULL,
+      code text,
+      name text NOT NULL,
+      parent_id uuid,
+      enabled boolean NOT NULL DEFAULT true
+    );
+    CREATE TABLE asset_category (
+      id uuid PRIMARY KEY,
+      tenant_id text NOT NULL,
+      code text,
+      name text NOT NULL,
+      enabled boolean NOT NULL DEFAULT true
+    );
+    CREATE TABLE supplier (
+      id uuid PRIMARY KEY,
+      tenant_id text NOT NULL,
+      name text NOT NULL,
+      enabled boolean NOT NULL DEFAULT true
     );
     CREATE TABLE asset_loan (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       tenant_id text NOT NULL,
       asset_id uuid NOT NULL REFERENCES asset(id),
       borrower_name text NOT NULL,
+      borrower_worker_id text,
+      department_id uuid,
       borrower_phone text,
       department text,
       purpose text,
@@ -90,6 +133,8 @@ beforeAll(async () => {
       asset_id uuid NOT NULL REFERENCES asset(id),
       from_location text,
       to_location text NOT NULL,
+      from_location_id uuid,
+      to_location_id uuid,
       reason text,
       status text NOT NULL DEFAULT 'pending',
       requested_by text,
@@ -125,6 +170,15 @@ beforeAll(async () => {
         ('${A2}', '${T}', 'ASSET-A2', '监护仪', '3F ICU', 'ICU', 'in_use', '医疗设备'),
         ('${A3}', '${T}', 'ASSET-A3', '输液泵', '3F ICU', 'ICU', 'in_use', '医疗设备'),
         ('${A4}', '${T}', 'ASSET-A4', '治疗车', '3F ICU', 'ICU', 'in_use', '办公设备');
+    INSERT INTO dept (id, tenant_id, name)
+      VALUES ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', '${T}', 'ICU');
+    INSERT INTO worker (id, tenant_id, name, department_id)
+      VALUES ('W-ZHANG', '${T}', '张三', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'),
+             ('W-LI', '${T}', '李四', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'),
+             ('W-WANG', '${T}', '王五', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd');
+    INSERT INTO location_dict (id, tenant_id, code, name)
+      VALUES ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', '${T}', 'L-3F', '3F ICU'),
+             ('ffffffff-ffff-4fff-8fff-ffffffffffff', '${T}', 'L-4F', '4F ICU');
   `);
 
   const app = express();
@@ -308,6 +362,12 @@ describe('asset loan and transfer approval', () => {
     await req('POST', `/assets/transfer-requests/${t3}/cancel`);
   });
 
+  it('借用人必须是内部 worker 主数据：自由文本直接拒绝', async () => {
+    const bad = await req('POST', `/assets/${A4}/loan`, { borrower_name: '外部临时人员' });
+    expect(bad.status).toBe(400);
+    expect(bad.json.message).toContain('借用人');
+  });
+
   it('借出/调拨创建都会锁资产行，避免并发互斥检查同时通过', async () => {
     const originalQuery = db.query.bind(db);
     const seen: string[] = [];
@@ -322,7 +382,7 @@ describe('asset loan and transfer approval', () => {
       await req('POST', `/assets/transfer-requests/${transfer.json.item.id}/cancel`);
 
       seen.length = 0;
-      const loan = await req('POST', `/assets/${A4}/loan`, { borrower_name: '锁测试' });
+      const loan = await req('POST', `/assets/${A4}/loan`, { borrower_name: '王五' });
       expect(loan.status).toBe(201);
       expect(seen.some((s) => s.includes('FROM asset') && s.includes('FOR UPDATE'))).toBe(true);
       await req('POST', `/assets/loans/${loan.json.item.id}/cancel`);
@@ -340,13 +400,13 @@ describe('asset loan and transfer approval', () => {
     );
 
     const denied = await req(
-      'POST', `/assets/${A2}/loan`, { borrower_name: 'worker 无权限' },
+      'POST', `/assets/${A2}/loan`, { borrower_name: '王五' },
       { id: 'u-worker', name: 'worker', role: 'worker', mode: 'prod' },
     );
     expect(denied.status).toBe(403);
 
     const operator = { id: 'u-operator', name: 'operator', role: 'operator', mode: 'prod' };
-    const loan = await req('POST', `/assets/${A2}/loan`, { borrower_name: 'operator 借出' }, operator);
+    const loan = await req('POST', `/assets/${A2}/loan`, { borrower_name: '张三' }, operator);
     expect(loan.status).toBe(201);
 
     const approve = await req('POST', `/assets/transfer-requests/${transfer.json.item.id}/approve`, {}, operator);

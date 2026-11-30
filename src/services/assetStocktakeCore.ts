@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import { AppError } from '../middleware/error.js';
 import { isAdmin } from '../middleware/role.js';
+import { locationPath } from './assetMasterData.js';
 
 export const ASSET_STATUSES = ['in_use', 'repairing', 'standby', 'disabled', 'disposed'] as const;
 // 盘点扫码不能把资产直接改成 disposed；处置必须走 /assets/:id/dispose 保留原因/方式/残值。
@@ -16,10 +17,12 @@ export const SCAN_METHODS = ['qr', 'nfc', 'uhf', 'ble', 'manual'] as const;
 
 export const scopeSchema = z.object({
   type: z.enum(['all', 'department', 'location', 'category']),
+  // 新 UI 传主数据 ID；value 仅兼容历史计划/旧调用。
+  id: z.string().uuid().optional(),
   value: z.string().trim().max(200).optional(),
 }).superRefine((v, ctx) => {
-  if (v.type !== 'all' && !v.value) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: '盘点范围不是全部时必须填写范围值' });
+  if (v.type !== 'all' && !v.id && !v.value) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: '盘点范围不是全部时必须选择主数据' });
   }
 });
 
@@ -32,6 +35,8 @@ export const scanSchema = z.object({
   location: z.string().trim().max(200).optional(),
   status: z.enum(SCAN_STATUSES).optional(),
   responsible_user: z.string().trim().max(100).optional(),
+  location_id: z.string().uuid().optional(),
+  responsible_worker_id: z.string().trim().max(100).optional(),
   note: z.string().trim().max(500).optional(),
   // 移动端离线队列的幂等键：同一条扫码重试不会重复写流水/重复计数。
   client_scan_id: z.string().uuid().optional(),
@@ -48,8 +53,10 @@ export const scanBatchSchema = z.object({
 
 export const patchItemSchema = z.object({
   actual_location: z.string().trim().max(200).nullable().optional(),
+  actual_location_id: z.string().uuid().nullable().optional(),
   actual_status: z.enum(SCAN_STATUSES).nullable().optional(),
   actual_responsible: z.string().trim().max(100).nullable().optional(),
+  actual_responsible_worker_id: z.string().trim().max(100).nullable().optional(),
   note: z.string().trim().max(500).nullable().optional(),
 });
 
@@ -250,6 +257,56 @@ export function diffResult(
         : 'responsible_mismatch',
     note: notes.join('；'),
   };
+}
+
+/** 扫码/修正传主数据 ID 时，解析出文本快照；未知 ID 直接拒绝。 */
+export async function enrichScanMaster(
+  client: PoolClient,
+  tenantId: string,
+  b: any,
+): Promise<any> {
+  // 旧客户端只传文本时，必须命中主数据并归一化；未知文本直接拒绝，
+  // 不允许“扫到什么写什么”再次污染实际位置/责任人。
+  if (!b.location_id && b.location) {
+    const r = await client.query(
+      `SELECT id FROM location_dict
+        WHERE tenant_id=$1 AND enabled=true AND (name=$2 OR code=$2)
+        LIMIT 2`,
+      [tenantId, String(b.location).trim()],
+    );
+    if (r.rowCount === 0) throw new AppError('BAD_PARAM', '实际位置不在主数据中，请从位置主数据选择', 400);
+    if ((r.rowCount ?? 0) > 1) throw new AppError('BAD_PARAM', '实际位置名称重复，请用主数据 ID 选择', 400);
+    b.location_id = r.rows[0].id;
+  }
+  if (b.location_id) {
+    const r = await client.query(
+      `SELECT id FROM location_dict WHERE tenant_id=$1 AND id=$2 AND enabled=true LIMIT 1`,
+      [tenantId, b.location_id],
+    );
+    if (r.rowCount === 0) throw new AppError('BAD_PARAM', '实际位置不存在或已停用', 400);
+    b.location = await locationPath(client, tenantId, b.location_id);
+  }
+  if (!b.responsible_worker_id && b.responsible_user) {
+    const r = await client.query(
+      `SELECT id, name FROM worker
+        WHERE tenant_id=$1 AND active=true AND (id=$2 OR name=$2)
+        LIMIT 2`,
+      [tenantId, String(b.responsible_user).trim()],
+    );
+    if (r.rowCount === 0) throw new AppError('BAD_PARAM', '实际责任人不在人员主数据中，请从人员主数据选择', 400);
+    if ((r.rowCount ?? 0) > 1) throw new AppError('BAD_PARAM', '实际责任人名称重复，请用人员主数据 ID 选择', 400);
+    b.responsible_worker_id = r.rows[0].id;
+    b.responsible_user = r.rows[0].name;
+  }
+  if (b.responsible_worker_id) {
+    const r = await client.query(
+      `SELECT name FROM worker WHERE tenant_id=$1 AND id=$2 AND active=true LIMIT 1`,
+      [tenantId, b.responsible_worker_id],
+    );
+    if (r.rowCount === 0) throw new AppError('BAD_PARAM', '实际责任人不存在或已停用', 400);
+    b.responsible_user = r.rows[0].name;
+  }
+  return b;
 }
 
 function scanTagValue(b: ScanInput): string | null {
@@ -472,19 +529,24 @@ export async function processScan(
                 actual_location=COALESCE($5, actual_location),
                 actual_status=COALESCE($6, actual_status),
                 actual_responsible=COALESCE($7, actual_responsible),
+                actual_location_id=COALESCE($9, actual_location_id),
+                actual_responsible_worker_id=COALESCE($10, actual_responsible_worker_id),
                 note=COALESCE($8, note), updated_at=now()
           WHERE id=$1 AND tenant_id=$2 RETURNING *`,
         [item.id, tenantId, scanMethod, actor, b.location ?? null, b.status ?? null,
-          b.responsible_user ?? null, b.note ?? null],
+          b.responsible_user ?? null, b.note ?? null, b.location_id ?? null,
+          b.responsible_worker_id ?? null],
       );
       item = r.rows[0];
     } else {
       const r = await client.query(
         `INSERT INTO asset_stocktake_item
            (tenant_id, stocktake_id, asset_id, asset_name, actual_location, actual_status,
-            actual_responsible, scan_method, scanned_at, scanned_by, result, surplus_tag, note)
-         VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,now(),$8,'surplus',$9,$10) RETURNING *`,
+            actual_responsible, actual_location_id, actual_responsible_worker_id,
+            scan_method, scanned_at, scanned_by, result, surplus_tag, note)
+         VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,$8,$9,now(),$10,'surplus',$11,$12) RETURNING *`,
         [tenantId, plan.id, '未登记标签', b.location ?? null, b.status ?? null, b.responsible_user ?? null,
+          b.location_id ?? null, b.responsible_worker_id ?? null,
           scanMethod, actor, surplusTag, b.note ?? '扫描到未登记标签'],
       );
       item = r.rows[0];
@@ -512,31 +574,37 @@ export async function processScan(
       `INSERT INTO asset_stocktake_item
          (tenant_id, stocktake_id, asset_id, asset_no, asset_name,
           expected_location, expected_department, expected_status, expected_responsible,
-          actual_location, actual_status, actual_responsible, scan_method, scanned_at, scanned_by,
+          expected_department_id, expected_location_id, expected_responsible_worker_id,
+          actual_location, actual_location_id, actual_status, actual_responsible,
+          actual_responsible_worker_id, scan_method, scanned_at, scanned_by,
           result, surplus_tag, note)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,now(),$14,'surplus',$15,$16) RETURNING *`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,now(),$19,'surplus',$20,$21) RETURNING *`,
       [tenantId, plan.id, asset.id, asset.asset_no, asset.name, asset.location, asset.department,
-        asset.status, asset.responsible_user, b.location ?? asset.location, b.status ?? asset.status,
-        b.responsible_user ?? asset.responsible_user, scanMethod, actor, tagValue,
-        b.note ?? '扫描到本次范围外资产'],
+        asset.status, asset.responsible_user, asset.department_id, asset.location_id, asset.responsible_worker_id,
+        b.location ?? asset.location, b.location_id ?? asset.location_id, b.status ?? asset.status,
+        b.responsible_user ?? asset.responsible_user, b.responsible_worker_id ?? asset.responsible_worker_id,
+        scanMethod, actor, tagValue, b.note ?? '扫描到本次范围外资产'],
     );
     item = r.rows[0];
   } else {
     const actualLocation = b.location ?? item.expected_location ?? asset.location ?? null;
+    const actualLocationId = b.location_id ?? item.expected_location_id ?? asset.location_id ?? null;
     const actualStatus = b.status ?? item.expected_status ?? asset.status ?? null;
     const actualResponsible = b.responsible_user ?? item.expected_responsible ?? asset.responsible_user ?? null;
+    const actualResponsibleWorkerId = b.responsible_worker_id ?? item.expected_responsible_worker_id ?? asset.responsible_worker_id ?? null;
     const diff = diffResult(
       { location: item.expected_location, status: item.expected_status, responsible: item.expected_responsible },
       { location: actualLocation, status: actualStatus, responsible: actualResponsible },
     );
     const r = await client.query(
       `UPDATE asset_stocktake_item
-          SET actual_location=$3, actual_status=$4, actual_responsible=$5,
+          SET actual_location=$3, actual_location_id=$10, actual_status=$4, actual_responsible=$5,
+              actual_responsible_worker_id=$11,
               scan_method=$6, scanned_at=now(), scanned_by=$7, result=$8,
               note=COALESCE($9, note), updated_at=now()
         WHERE id=$1 AND tenant_id=$2 RETURNING *`,
       [item.id, tenantId, actualLocation, actualStatus, actualResponsible, scanMethod,
-        actor, diff.result, b.note ?? diff.note],
+        actor, diff.result, b.note ?? diff.note, actualLocationId, actualResponsibleWorkerId],
     );
     item = r.rows[0];
   }

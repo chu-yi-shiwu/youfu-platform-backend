@@ -18,6 +18,9 @@ const TENANT = 't-asset-p2';
 const A1 = '11111111-1111-4111-8111-111111111111';
 const A2 = '22222222-2222-4222-8222-222222222222';
 const A3 = '33333333-3333-4333-8333-333333333333';
+const DEPT_ICU = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const WORKER_ZHANG = 'W-ZHANG';
+const SUPPLIER_1 = '55555555-5555-4555-8555-555555555555';
 
 let authRole = 'admin';
 let assets: Record<string, any> = {};
@@ -114,7 +117,7 @@ const fakeClient = {
     if (sql.includes('FROM work_orders WHERE id = ANY')) {
       return { rows: orders, rowCount: orders.length };
     }
-    if (sql.includes('INSERT INTO asset (')) {
+    if (sql.includes('INSERT INTO asset') && !sql.includes('INSERT INTO asset_')) {
       if (p[2] === 'DUP-2') throw new Error('duplicate key value violates unique constraint "ux_asset_tenant_asset_no"');
       return {
         rows: [{ id: 'a-new', asset_no: p[2], qr_code: p[3], status: p[6], responsible_user: p[14], department: p[15] }],
@@ -165,16 +168,26 @@ const fakeClient = {
         rowCount: 1,
       };
     }
-    if (sql.includes('AS department, count(*)::int AS count')) {
+    if (sql.includes('AS department') && sql.includes('count(*)::int AS count')) {
       return { rows: [{ department: 'ICU', count: 2, purchase_total: '2000.00' }], rowCount: 1 };
     }
-    if (sql.includes('AS category, count(*)::int AS count')) {
+    if (sql.includes('AS category') && sql.includes('count(*)::int AS count')) {
       return { rows: [{ category: '医疗设备', count: 2, purchase_total: '2000.00' }], rowCount: 1 };
     }
     if (sql.includes('SELECT price, purchase_date, useful_life_months FROM asset')) {
       const past = new Date();
       past.setMonth(past.getMonth() - 24);
       return { rows: [{ price: '1200.00', purchase_date: past.toISOString().slice(0, 10), useful_life_months: 12 }], rowCount: 1 };
+    }
+    // 主数据解析：新写入只接受主数据 ID，文本由服务端从主数据派生。
+    if (sql.includes('SELECT id, name FROM dept')) {
+      return { rows: [{ id: DEPT_ICU, name: 'ICU' }], rowCount: 1 };
+    }
+    if (sql.includes('SELECT id, name FROM worker')) {
+      return { rows: [{ id: WORKER_ZHANG, name: '张三' }], rowCount: 1 };
+    }
+    if (sql.includes('SELECT id, name FROM supplier')) {
+      return { rows: [{ id: SUPPLIER_1, name: '某医疗' }], rowCount: 1 };
     }
     // attachments
     if (sql.includes('FROM asset_attachment') && sql.startsWith('SELECT')) {
@@ -257,11 +270,11 @@ const eventTypes = () => emitDomainEvent.mock.calls.map((c: any[]) => (c[1] as a
 describe('资产生命周期 P2 · 建档/编辑事件与字段', () => {
   it('建档写入责任人/部门/保修/折旧年限，并生成 AST- 二维码与 asset_created 事件', async () => {
     const r = await req('POST', '/assets', {
-      name: '呼吸机', responsible_user: '张三', department: 'ICU',
-      warranty_until: '2028-01-01', warranty_vendor: '某医疗', useful_life_months: 60,
+      name: '呼吸机', responsible_worker_id: WORKER_ZHANG, department_id: DEPT_ICU,
+      warranty_until: '2028-01-01', warranty_supplier_id: SUPPLIER_1, useful_life_months: 60,
     });
     expect(r.status).toBe(201);
-    const ins = fakeClient.query.mock.calls.find((c: any[]) => String(c[0]).includes('INSERT INTO asset ('));
+    const ins = fakeClient.query.mock.calls.find((c: any[]) => String(c[0]).includes('INSERT INTO asset'));
     // 按 SQL 列名取值，避免参数位置变化导致契约测试假红。
     const sql = String(ins![0]);
     const cols = sql.slice(sql.indexOf('(') + 1, sql.indexOf(')')).split(',').map((x) => x.trim());
@@ -275,13 +288,20 @@ describe('资产生命周期 P2 · 建档/编辑事件与字段', () => {
     expect(eventTypes()).toContain('asset_created');
   });
 
+  it('负控制：建档自由文本不在主数据 → 400，不落库', async () => {
+    const r = await req('POST', '/assets', { name: '无主数据资产', department: '不存在的科室' });
+    expect(r.status).toBe(400);
+    expect(String(((await r.json()) as any).message)).toContain('部门');
+    expect(fakeClient.query.mock.calls.some((c: any[]) => String(c[0]).includes('INSERT INTO asset'))).toBe(false);
+  });
+
   it('负控制：建档直接写 disposed → 400', async () => {
     const r = await req('POST', '/assets', { name: 'x', status: 'disposed' });
     expect(r.status).toBe(400);
   });
 
   it('编辑状态 → 同时发 asset_updated 与 asset_status_changed', async () => {
-    const r = await req('PUT', `/assets/${A1}`, { status: 'standby', department: '急诊' });
+    const r = await req('PUT', `/assets/${A1}`, { status: 'standby', department_id: DEPT_ICU });
     expect(r.status).toBe(200);
     expect(eventTypes()).toContain('asset_updated');
     const changed = emitDomainEvent.mock.calls.find((c: any[]) => (c[1] as any).type === 'asset_status_changed');
@@ -354,7 +374,7 @@ describe('资产生命周期 P3 · 统计折旧 / 批量 / 附件', () => {
   });
 
   it('批量更新：成功的计数，已处置资产跳过', async () => {
-    const r = await req('POST', '/assets/batch', { action: 'update', ids: [A1, A2], patch: { department: 'ICU' } });
+    const r = await req('POST', '/assets/batch', { action: 'update', ids: [A1, A2], patch: { department_id: DEPT_ICU } });
     expect(r.status).toBe(200);
     const j = (await r.json()) as any;
     expect(j.updated).toBe(1);

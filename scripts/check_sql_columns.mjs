@@ -168,6 +168,14 @@ function extractRefs(src) {
   for (const sql of extractSqlStrings(src)) {
     const clean = sql.replace(/\$\{[^}]*\}/g, ` ${DYN} `);
 
+    // CTE 别名不是物理表：`WITH RECURSIVE tree AS (...)` 后出现的 `tree.id/tree.path`
+    // 属于派生结果，不能按物理表去 DDL 里找列。明确识别为 CTE 后跳过列校验，
+    // 但不把 tree/up 塞进 skippedTables——否则会逼着维护者把每个 CTE 名登记成“未知表”。
+    const cteNames = new Set();
+    const cteRe = /\bwith\s+(?:recursive\s+)?([a-zA-Z_]\w*)\s+as\s*\(/gi;
+    let cm;
+    while ((cm = cteRe.exec(clean)) !== null) cteNames.add(cm[1].toLowerCase());
+
     const aliasToTable = new Map();
     const fromRe = /\b(?:from|join|into|update)\s+([a-zA-Z_]\w*)\s*(?:(?:as)\s+)?([a-zA-Z_]\w*)?/gi;
     let m;
@@ -184,6 +192,7 @@ function extractRefs(src) {
     while ((m = dotRe.exec(clean)) !== null) {
       const table = aliasToTable.get(m[1].toLowerCase());
       if (!table) continue;
+      if (cteNames.has(table)) continue; // 派生表列由 CTE 定义，静态列契约不适用
       const col = m[2].toLowerCase();
       if (col === '*' || /^\d/.test(col)) continue;
       addCol(table, col, `${m[1]}.${m[2]}`);

@@ -133,6 +133,36 @@
       "id": "account.worker_phone_backfill",
       "description": "worker 手机号用户名账号的 phone 已回填（144）",
       "sql": "SELECT count(*) = 0 AS ok FROM account_user WHERE role='worker' AND phone IS NULL AND username ~ '^1[0-9]{10}$'"
+    },
+    {
+      "id": "asset.master_tables",
+      "description": "资产财务分类字典存在（145）",
+      "sql": "SELECT to_regclass('public.asset_category') IS NOT NULL AS ok"
+    },
+    {
+      "id": "asset.master_columns",
+      "description": "资产/借出/调拨/盘点主数据 ID 列与位置分级列齐全（145）",
+      "sql": "SELECT count(*) = 20 AS ok FROM information_schema.columns WHERE table_schema='public' AND ((table_name='asset' AND column_name IN ('department_id','responsible_worker_id','location_id','category_id','supplier_id','warranty_supplier_id')) OR (table_name='location_dict' AND column_name IN ('parent_id','sort_order')) OR (table_name='asset_loan' AND column_name IN ('borrower_worker_id','department_id')) OR (table_name='asset_transfer_request' AND column_name IN ('from_location_id','to_location_id')) OR (table_name='asset_stocktake' AND column_name IN ('scope_department_id','scope_location_id','scope_category_id')) OR (table_name='asset_stocktake_item' AND column_name IN ('expected_department_id','expected_location_id','expected_responsible_worker_id','actual_location_id','actual_responsible_worker_id')))"
+    },
+    {
+      "id": "asset.master_fks",
+      "description": "主数据外键齐全且不跨租户（145）",
+      "sql": "SELECT count(*) = 19 AS ok FROM pg_constraint WHERE conname IN ('location_dict_parent_fk','asset_department_fk','asset_responsible_worker_fk','asset_location_fk','asset_category_fk','asset_supplier_fk','asset_warranty_supplier_fk','asset_loan_borrower_worker_fk','asset_loan_department_fk','asset_transfer_from_location_fk','asset_transfer_to_location_fk','asset_stocktake_scope_dept_fk','asset_stocktake_scope_loc_fk','asset_stocktake_scope_cat_fk','stocktake_item_expected_dept_fk','stocktake_item_expected_loc_fk','stocktake_item_actual_loc_fk','stocktake_item_expected_worker_fk','stocktake_item_actual_worker_fk')"
+    },
+    {
+      "id": "asset.master_indexes",
+      "description": "主数据查询/唯一索引齐全（145）",
+      "sql": "SELECT count(*) = 19 AS ok FROM pg_indexes WHERE schemaname='public' AND indexname IN ('ux_worker_tenant_id','ux_supplier_tenant_id','ux_location_dict_tenant_id','ux_asset_category_tenant_id','idx_asset_category_tenant_enabled','idx_location_dict_parent','idx_asset_department_id','idx_asset_responsible_worker','idx_asset_location_id','idx_asset_category_id','idx_asset_supplier_id','idx_asset_warranty_supplier','idx_asset_loan_borrower','idx_asset_transfer_to_location','idx_asset_stocktake_scope_dept','idx_asset_stocktake_scope_loc','idx_asset_stocktake_scope_cat','idx_stocktake_item_expected_loc','idx_stocktake_item_actual_loc')"
+    },
+    {
+      "id": "asset.master_rls",
+      "description": "asset_category 启用 RLS 且有租户隔离策略（145）",
+      "sql": "SELECT (SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass('public.asset_category')) AND EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=to_regclass('public.asset_category') AND polname='asset_category_tenant_isolation') AS ok"
+    },
+    {
+      "id": "asset.master_backfill",
+      "description": "旧文本资产已回填部门/位置/分类/供应商主数据 ID（145）",
+      "sql": "SELECT count(*) = 0 AS ok FROM asset WHERE (btrim(coalesce(department,'')) <> '' AND department_id IS NULL) OR (btrim(coalesce(location,'')) <> '' AND location_id IS NULL) OR (btrim(coalesce(financial_category,'')) <> '' AND category_id IS NULL) OR (btrim(coalesce(supplier,'')) <> '' AND supplier_id IS NULL) OR (btrim(coalesce(warranty_vendor,'')) <> '' AND warranty_supplier_id IS NULL)"
     }
   ]
 }
