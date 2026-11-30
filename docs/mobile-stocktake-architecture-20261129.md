@@ -122,6 +122,8 @@ H5 实现：`h5/stocktakeQueue.ts`。
 
 H5 微信内相机扫码：`h5/wxJssdk.ts` 共享 JSSDK，录音/扫码只做一次 `wx.config`；微信外浏览器回退手输/USB。当前生产缺公众号 `WECHAT_APPID/WECHAT_APPSECRET`，接口 503，实际回退；`MP_*` 是小程序凭证不可代替。
 
+H5 工作台已移除盘点入口（h5 r4），**小程序是唯一移动盘点端**；H5 盘点路由仅保留内部兜底/调试。
+
 小程序接入同一契约：主站小程序 5.10.5 已实现列表/详情/`wx.scanCode`/手输/离线队列，调同一组 `/mobile/stocktakes` 接口，不需要新后端分支；pilot 小程序尚未更新。
 
 ## 6. 账号手机号

@@ -65,9 +65,9 @@ H5          channel=h5，允许；https://youfu.banerz.cn/h5/
 盘点执行：
 
 - PC 端只给 admin/operator：创建/启动/提交/审批；
-- worker 用 H5 或小程序进入「盘点」，扫码/离线补传；
-- H5 入口：`https://youfu.banerz.cn/h5/`，租户 `zixing-hospital`，用户名=手机号，密码=CSV；微信内扫码入口代码已上线，但生产未配公众号 JSSDK 凭证，当前实际用手输/USB；
-- 主站小程序 5.10.5 开发版已上传（tag `release-20261130-mp-5.10.5`），待管理员在 mp.weixin.qq.com 设为体验版；上线前先用 H5；
+- worker 只在小程序进入「盘点」，扫码/离线补传；H5 工作台已移除盘点入口；
+- H5 入口：`https://youfu.banerz.cn/h5/`，租户 `zixing-hospital`，用户名=手机号，密码=CSV；仅保留报修/巡检/资产查询；微信内扫码按钮因缺公众号 JSSDK 凭证自动隐藏；
+- 主站小程序 5.10.13 开发版已上传（tag `release-20261130-mp-5.10.13`），待管理员在 mp.weixin.qq.com 设为体验版；PC 启动盘点后，工作台首屏出现「盘点待办」横幅 + 角标；只建草稿不启动不会提醒；
 - 如果只想让某个人盘某个计划，创建时填 `assigned_username`（手机号）；
 - 如果想让整个科室盘，创建时选 `assigned_department_id`（如后勤设备科）；
 - 两者同时填写时账号优先；都留空仍是租户级。

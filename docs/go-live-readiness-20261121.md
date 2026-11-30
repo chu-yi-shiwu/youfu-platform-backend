@@ -8,14 +8,15 @@
 | 后端 CI | run `46288618358`，success；artifact `15320567690` |
 | 主站前端 | 已部署，index asset `assets/index-BF2evXf8.js`；commit `ade3bdc` |
 | PC pilot 前端 | 已部署，index asset `assets/index-R_oa0lVr.js` |
-| H5 | 已部署，index asset `assets/index-CTZdbm9j.js`；commit `9818094`（tag `release-20261130-h5-r3`）；worker/admin 双契约；`channel=h5`；微信内扫码代码已上线，但生产缺公众号 JSSDK 凭证，按钮自动隐藏并回退手输/USB |
+| H5 | 已部署，index asset `assets/index-Cy6mSN0r.js`；commit `e9ea6e3`（tag `release-20261130-h5-r4`）；worker/admin 双契约；`channel=h5`；**盘点入口已移除，小程序为唯一移动盘点端**；微信内扫码代码保留但缺公众号 JSSDK 凭证，按钮自动隐藏 |
 | pilot 小程序 | 5.9.35 开发版；manifest digest `da6a309a0572...`；44 / 44；移动盘点未更新 |
-| 主站小程序 | 5.10.5 **开发版已上传**（2026-11-30 00:35，预览码 22:06 刷新；commit `d4e08b2`，tag `release-20261130-mp-5.10.5`，manifest digest `b20fe29dde63...`，78 / 78）；含移动盘点列表/扫码/离线补传；预览码 `C:\Users\Administrator\Documents\youfu-mp-5.10.5-preview.png`；**待管理员设为体验版，未提交审核** |
+| 主站小程序 | 5.10.13 **开发版已上传**（2026-11-30 22:24；commit `9a175e9`，tag `release-20261130-mp-5.10.13`，manifest digest `4439651fba14...`，109 / 109）；含盘点待办横幅+角标/扫码/离线补传；预览码 `C:\Users\Administrator\Documents\youfu-mp-5.10.13-preview.png`；**待管理员设为体验版，未提交审核** |
 | live 边界烟测 | uat 租户 PASS，测后清理；真实租户只读复核 PASS |
 | live 角色边界 | worker admin/events/dispatch-recommend 均 403；worker open 200；admin 200 |
 | 数据大屏 | r11.8；部门筛选、今日/超时/积压 KPI、需要关注 Top5、SLA 老化、师傅负载 Top5、阶段时长 P50/P90、电视墙三屏轮播、部门过程挖掘、下钻；timeout 与 overdue 已统一为 1 |
 | 固定资产盘点 | r11.9 + r11.12–r11.18；计划/基线快照/扫码/盘盈盘亏/差异审批/CSV 导出；责任人列、单条修正、真实范围下拉；查询索引；扫码可 opt-in `asset.stocktake.execute`；批扫预加载 + 流水单条 INSERT；141 修复扫描流水序列授权；142 指定执行人；143 指定执行科室 + `client_scan_id` 幂等 + 渠道；144 回填账号手机号；H5 移动盘点/离线队列；真实 PG UAT PASS |
 | 移动盘点架构 | r11.18：`pc/mp/h5` 渠道矩阵 + JWT `ch` + 接口级守卫；`/mobile/stocktakes` BFF；可见性 admin > 个人 > 科室 > 租户；H5 离线队列；小程序复用同一契约。见 `docs/mobile-stocktake-architecture-20261129.md` |
+| 盘点待办提醒 | 小程序 5.10.13：PC 启动盘点后，工作台首屏「盘点待办」横幅 + 盘点入口角标；60s 轻量刷新；只建草稿不启动不提醒；不是微信订阅消息推送。见 `docs/mini-program-stocktake-alert-20261130.md` |
 | 移动端资产查询 | r11.18.1 修复 PC 渠道守卫误截获 `/assets?code=`；worker h5 token 资产查询 200，PC `/assets/stocktakes` 403，`/mobile/stocktakes` 200；回归测试已加 |
 | H5 微信扫码 | 代码已上线：`h5/wxJssdk.ts` 共享 JSSDK，盘点页/扫码查询页有相机入口；**生产缺公众号 `WECHAT_APPID/WECHAT_APPSECRET`，接口 503，当前回退手输/USB**；`MP_*` 是小程序凭证不可代替。见 `docs/h5-jssdk-credentials-20261130.md` |
 | H5 JSSDK 凭证 | 未配置公众号 `WECHAT_*`；`/wechat/jssdk-config` 503；不能用 `MP_*` 小程序凭证冒充；配置步骤见 `docs/h5-jssdk-credentials-20261130.md` |

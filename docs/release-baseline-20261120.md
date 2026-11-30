@@ -1096,6 +1096,34 @@ health/ready 200
 - `h5StocktakePage.test.tsx`：JSSDK ready 后扫码按钮出现并提交；
 - 全量 46/301 通过。
 
+## 15.24 小程序 5.10.13：工作台盘点待办提醒
+
+| 项 | 值 |
+| --- | --- |
+| 仓库 | `chu-yi-shiwu/youfu-platform-mp` |
+| commit | `9a175e9` |
+| tag | `release-20261130-mp-5.10.13` |
+| 版本 | 5.10.13 |
+| manifest | 307 文件；digest `4439651fba14bbd97f83b4e39cf71f2259b45afdb05d35ffb137ded2ae9d65eb` |
+| 上传 | 2026-11-30 22:24，`ci.upload`，196 个打包文件，zip 537,231 bytes |
+| 状态 | 已进「开发版本」列表；未设体验版、未审核 |
+| 测试 | 109 / 109 |
+| 预览码 | `C:\Users\Administrator\Documents\youfu-mp-5.10.13-preview.png`，sha256 `d0eaf24a7123a048d2f0db55e7757b6af0e592b5c4b7a16e33d814ea0380785c` |
+
+功能：工作台顶部「盘点待办」横幅 + 盘点入口红色角标；只统计 running 且未扫完；60s 轻量刷新；`onHide/onUnload` 停止；只建草稿不启动不提醒；非微信订阅消息推送。
+
+## 15.25 H5 r4：移除盘点入口
+
+| 项 | 值 |
+| --- | --- |
+| 前端 commit | `e9ea6e3` |
+| tag | `release-20261130-h5-r4` |
+| H5 asset | `assets/index-Cy6mSN0r.js` |
+| 部署 | `/opt/youfu/h5-dist`；`/h5/`、`/h5/login` 200 |
+| 前端全量 | 46 文件 / 301 用例 |
+
+H5 工作台移除「盘点」入口，落实“小程序是唯一移动盘点端”。H5 保留报修/巡检/资产查询；盘点路由保留为内部兜底/调试，不再对工作人员展示。
+
 ## 16. 约束
 
 - `release-manifest.json` / `release-baseline.json` 是可复现发布 artifact，不进入源码库；
