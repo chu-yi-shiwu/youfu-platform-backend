@@ -176,9 +176,10 @@ beforeAll(async () => {
       VALUES ('W-ZHANG', '${T}', '张三', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'),
              ('W-LI', '${T}', '李四', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'),
              ('W-WANG', '${T}', '王五', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd');
-    INSERT INTO location_dict (id, tenant_id, code, name)
-      VALUES ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', '${T}', 'L-3F', '3F ICU'),
-             ('ffffffff-ffff-4fff-8fff-ffffffffffff', '${T}', 'L-4F', '4F ICU');
+    INSERT INTO location_dict (id, tenant_id, code, name, parent_id)
+      VALUES ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', '${T}', 'L-3F', '3F ICU', NULL),
+             ('ffffffff-ffff-4fff-8fff-ffffffffffff', '${T}', 'L-4F', '4F ICU', NULL),
+             ('33333333-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '${T}', 'L-3F-ROOM', '3F ICU / 101', 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee');
   `);
 
   const app = express();
@@ -366,6 +367,18 @@ describe('asset loan and transfer approval', () => {
     const bad = await req('POST', `/assets/${A4}/loan`, { borrower_name: '外部临时人员' });
     expect(bad.status).toBe(400);
     expect(bad.json.message).toContain('借用人');
+  });
+
+  it('按父位置筛选会包含下级位置资产（位置树语义）', async () => {
+    const parentId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const roomId = '33333333-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    await db.query(`UPDATE asset SET location_id=$1, location='3F ICU / 101' WHERE id=$2`, [roomId, A1]);
+    const r = await req('GET', `/assets?location_id=${parentId}`);
+    expect(r.status).toBe(200);
+    expect((r.json.items || []).some((x: any) => x.id === A1)).toBe(true);
+    const exact = await req('GET', `/assets?location_id=${roomId}`);
+    expect(exact.status).toBe(200);
+    expect((exact.json.items || []).some((x: any) => x.id === A1)).toBe(true);
   });
 
   it('借出/调拨创建都会锁资产行，避免并发互斥检查同时通过', async () => {
