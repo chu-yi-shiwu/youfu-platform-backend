@@ -86,7 +86,70 @@
 
 1. 备份生产库；
 2. 应用 145；
-3. 核对 2 条资产回填结果，尤其“呼吸重症科/liu/住院楼 2F 护士站”；
+3. 核对 5 条资产回填结果，尤其“呼吸重症科/liu/住院楼 3F”；
 4. 部署后端；
 5. 部署 PC 前端/H5；
 6. UAT：建档、借出、调拨接收、盘点范围/扫码/修正、基础数据补录。
+
+## 8. 生产执行记录（2026-11-30）
+
+### 8.1 备份
+
+- DB dump：`/opt/youfu/backups/youfu-pre-145-20261130T234334.dump`
+- sha256：`e9380d593c3e96e506901a7eafd17c4c7ca9c4d2465f3c1da30366277402d76b`
+- 部署前二次 dump：`/opt/youfu/backups/r1119-20261130T234522/db.dump`
+- sha256：`6be5c099eb39e6e4c0cc67a1d25115c4d9d33dea91e71aea1a2d35da999df999`
+
+### 8.2 迁移
+
+- `145_asset_master_data.sql` 已由 `postgres` 属主执行；
+- `_migrations` 已登记；`migrate-as-owner.sh` 重跑显示 145 已应用；
+- `migrationDrift`：`repoFiles=149`、`ledgerEntries=153`（含 4 个别名文件）、`schema passed=29/29`；
+- 145 的 6 个 `asset.master_*` 探针在生产库全部 `t`。
+
+### 8.3 真实资产回填核对
+
+生产 5 条资产均得到 ID：
+
+| 资产 | 部门/位置/分类/供应商 | 责任人 |
+|---|---|---|
+| `ASSET-026CF2F4 呼吸机` | `呼吸重症科` / `住院楼 3F` / `医疗设备` / `湖南德友医疗器械有限公司` | `liu` → `HQ016` |
+| `ASSET-024A06B1 中央空调外机` | `楼顶` / `格力` | — |
+| `ASSET-5B6FDACC 3F 打印机` | `3F 办公室` / `惠普` | — |
+| `ASSET-A4BD6080 UPS` | `机房` / `山特` | — |
+| `ZX-ASSET-001 试点资产` | `住院楼 2F 护士站` | — |
+
+历史位置被迁移为 `待整理` 类别的字典项，保证不悬空；是否把“住院楼 3F / 住院楼 2F 护士站”整理成“住院楼 → 楼层 → 房间”的层级，由资产管理员在 `/basic-data` 中确认后调整，不自动猜测。
+
+### 8.4 部署
+
+- 后端 release：`/opt/youfu/releases/20261130T234800-r1119-86ad5b4`
+- 后端 commit：`86ad5b4`
+- 前端 commit：`481a611`
+- 主站 asset：`assets/index-Ne1MBVok.js`
+- pilot asset：`assets/index-BC0x1flo.js`
+- H5 asset：`assets/index-Cy6mSN0r.js`（本次 H5 无代码变化）
+- `/health/ready`：`{"ok":true,"status":"ready","db":"up"}`
+- 未登录 `/assets*`、`/basic-data/location`、`/basic-data/asset_category` 均 401；页面 200。
+
+### 8.5 真 PG UAT
+
+脚本：`scripts/uat-asset-master-data.mjs`  
+隔离租户：`uat-asset-master-*`（结束后清理，残留 0）
+
+18/18 PASS：
+
+- 主数据选项返回部门/人员/位置全路径/分类/供应商；
+- 建档只收 ID，文本快照由服务端派生；
+- 建档/借用/调拨/扫码自由文本负控制均 400；
+- 借出借用人只收内部 worker，列表按主数据回显；
+- 调拨目标只收 location_id，接收后资产 location_id 同步；
+- 盘点按楼层子树启动，包含下级房间资产；
+- 扫码/修正按主数据 ID 归一化，差异归零；
+- 基础数据可补录资产财务分类；位置可建父子层级；成环 400、有下级删除 409。
+
+### 8.6 已知边界
+
+- `/basic-data` 的“资产财务分类”与位置层级由资产管理员维护；现有 5 条历史位置仍是 `待整理` 平面项，需人工确认层级。
+- H5 微信内相机扫码仍受公众号 JSSDK 凭证阻塞，和本次主数据改造无关。
+
