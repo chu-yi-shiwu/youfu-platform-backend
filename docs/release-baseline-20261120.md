@@ -954,7 +954,7 @@ h5 asset assets/index-Ce3ppL7r.js
 | 测试 | `node --test` 78 / 78 |
 | 功能 | 工作台「盘点」入口（`asset.stocktake.execute`）；列表/详情；`wx.scanCode` + 手输；`client_scan_id` 幂等；离线队列 50/批补传 |
 | 上传 | 2026-11-30 00:35 用 `miniprogram-ci` 从 release tag 干净 worktree 上传；169 文件，zip 495,419 bytes，已进「开发版本」列表 |
-| 预览码 | `C:\Users\Administrator\Documents\youfu-mp-5.10.5-preview.png`，sha256 `89ceef6f563338cee526fa70f3c4a855eb91ced9865ead154a58250aa2d8293e`，2026-11-30 01:33 刷新，约 25 分钟有效 |
+| 预览码 | `C:\Users\Administrator\Documents\youfu-mp-5.10.5-preview.png`，sha256 `7d971e5a112cb5ff4278ab38de8308f0c8d7f9330820aac99baf0db37ca915c0`，2026-11-30 22:06 刷新，约 25 分钟有效 |
 | 状态 | **开发版已上传，尚未设为体验版，未提交审核**；不能算线上已发布 |
 
 ## 15.19 r11.18.1：修复 PC 渠道守卫误伤移动资产查询

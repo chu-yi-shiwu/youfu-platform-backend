@@ -50,7 +50,7 @@ subPackageInfo __FULL__=731,422 bytes
 
 ```text
 Windows: C:\Users\Administrator\Documents\youfu-mp-5.10.5-preview.png
-sha256:  89ceef6f563338cee526fa70f3c4a855eb91ced9865ead154a58250aa2d8293e
+sha256:  7d971e5a112cb5ff4278ab38de8308f0c8d7f9330820aac99baf0db37ca915c0
 有效期:  约 25 分钟（每次 preview 刷新）
 ```
 
