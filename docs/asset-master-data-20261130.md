@@ -76,7 +76,7 @@
 
 ## 6. 验证证据
 
-- 后端：`vitest run --pool=forks --poolOptions.forks.maxForks=2 --poolOptions.forks.minForks=1`，241 文件 / 2768 用例通过。
+- 后端：`vitest run --pool=forks --poolOptions.forks.maxForks=2 --poolOptions.forks.minForks=1`，241 文件 / 2769 用例通过。
 - 前端：`vitest run`，46 文件 / 301 用例通过。
 - 后端 `tsc --noEmit`、前端 `tsc -b` 通过。
 - `release-gate --no-vitest`：迁移命名、幂等、RLS、SQL 列契约全部通过。
