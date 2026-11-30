@@ -48,6 +48,8 @@
 - `locationSubtreeIds()`：盘点/筛选选择父级时包含全部下级；
 - 基础数据维护接口增加环检测：不能把自己或自己的后代设为上级；有下级时禁止删除。
 
+前端位置字典页按 `parent_id` 折叠成树：根位置默认只显示根节点，子目录通过展开箭头进入父行下方，不再把全部位置平铺在同一层；提供“展开全部 / 收起全部”，每行可“添加下级”并预填上级位置。
+
 ## 4. 维护入口
 
 - 部门、人员：既有基础数据/人员页面；
@@ -77,7 +79,7 @@
 ## 6. 验证证据
 
 - 后端：`vitest run --pool=forks --poolOptions.forks.maxForks=2 --poolOptions.forks.minForks=1`，241 文件 / 2769 用例通过。
-- 前端：`vitest run`，46 文件 / 301 用例通过。
+- 前端：`vitest run`，48 文件 / 305 用例通过。
 - 后端 `tsc --noEmit`、前端 `tsc -b` 通过。
 - `release-gate --no-vitest`：迁移命名、幂等、RLS、SQL 列契约全部通过。
 - `openapi:check`：spec 已刷新。
@@ -125,9 +127,9 @@
 
 - 后端 release：`/opt/youfu/releases/20261130T234800-r1119-86ad5b4`
 - 后端 commit：`86ad5b4`
-- 前端 commit：`481a611`
-- 主站 asset：`assets/index-Ne1MBVok.js`
-- pilot asset：`assets/index-BC0x1flo.js`
+- 前端 commit：`0e2df18`（位置字典树形折叠 hotfix）
+- 主站 asset：`assets/index-CW5QpSsI.js`
+- pilot asset：`assets/index-DdZlpbcq.js`
 - H5 asset：`assets/index-Cy6mSN0r.js`（本次 H5 无代码变化）
 - `/health/ready`：`{"ok":true,"status":"ready","db":"up"}`
 - 未登录 `/assets*`、`/basic-data/location`、`/basic-data/asset_category` 均 401；页面 200。
