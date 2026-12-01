@@ -7,6 +7,7 @@ import { processMetrics, ticketStats, workerLoadDrift, workOrderDurations } from
 import { workbenchStats } from '../repo/workbenchStats.js';
 import { AppError } from '../middleware/error.js';
 import { qualityReport } from '../services/dataQuality.js';
+import { serviceDemandMatchMetrics } from '../services/serviceDemandMatch.js';
 import { appendTimeoutExclusion } from '../repo/timeoutScope.js';
 import { requirePermission } from '../middleware/role.js';
 import { requireModule } from '../middleware/moduleGuard.js';
@@ -97,6 +98,22 @@ router.get('/stats/data-quality', async (req, res, next) => {
       return qualityReport(client, tenantId);
     });
     return res.json({ ok: true, code: 0, quality: report });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// W-24 服务-需求匹配率（D-015 口径 A：首次派单准确率）。
+// 分母只算目录配置了技能标签的工单；目录无技能要求时匹配是恒真，计入会虚高。
+router.get('/stats/service-demand-match', async (req, res, next) => {
+  try {
+    const tenantId = res.locals.auth.tenantId;
+    const days = Math.min(Math.max(Number(req.query.days) || 30, 1), 365);
+    const metrics = await withTenantClient(tenantId, async (client) => {
+      await requirePermission(res.locals.auth, client, 'dashboard.view');
+      return serviceDemandMatchMetrics(client, tenantId, { days });
+    });
+    return res.json({ ok: true, code: 0, metrics });
   } catch (e) {
     next(e);
   }
