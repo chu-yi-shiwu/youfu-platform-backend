@@ -13084,6 +13084,48 @@
         }
       }
     },
+    "/api/v1/stats/service-demand-match": {
+      "get": {
+        "tags": [
+          "stats"
+        ],
+        "summary": "W-24 服务-需求匹配率：首次派单命中技能且无技能原因退回的工单占比",
+        "description": "来源：src/routes/stats.ts:106\n\n口径：D-015 方案 A。分母为目录配置了技能标签的已派单工单；分子为首次派单受理人具备全部技能标签、且后续无技能原因退回的工单。\n\n服务端响应状态码（代码扫描）：200\n\n\n\n请求/响应体为骨架占位（宽松 object），字段以服务端实现为准。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365,
+              "default": 30
+            },
+            "description": "统计窗口天数，默认 30"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "骨架占位：字段以服务端实现为准"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stats/overdue": {
       "get": {
         "tags": [

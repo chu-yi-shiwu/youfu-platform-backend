@@ -215,6 +215,13 @@ describe('D. PGlite 真库：分类技能真读得到', () => {
         JSON.stringify(['别的技能']),
       ],
     );
+    // 公开报修链路把 fault_category.id（UUID）写进 work_orders.catalog，
+    // 这里固定一个 id 证明 resolver 也认 id，不再只认 code。
+    await db.query(
+      `INSERT INTO fault_category (id, tenant_id, code, name, enabled, skill_tags)
+       VALUES ('11111111-1111-4111-8111-111111111111',$1,'uuid-cat','UUID目录',true,$2::jsonb)`,
+      ['t-need', JSON.stringify(['uuid-skill'])],
+    );
     client = {
       async query(sql: string, params: unknown[] = []) {
         const r = await db.query(sql, params as any[]);
@@ -247,5 +254,13 @@ describe('D. PGlite 真库：分类技能真读得到', () => {
     const other = await resolveNeed({ ...BASE, tenantId: 't-other', catalog: 'hvac' }, client);
     expect(mine.skill_tags).toEqual(['制冷']);
     expect(other.skill_tags).toEqual(['别的技能']);
+  });
+
+  it('D5 catalog 传目录 id（公开报修链路）也能取到技能', async () => {
+    const need = await resolveNeed(
+      { ...BASE, catalog: '11111111-1111-4111-8111-111111111111' },
+      client,
+    );
+    expect(need.skill_tags).toEqual(['uuid-skill']);
   });
 });

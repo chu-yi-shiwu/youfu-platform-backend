@@ -76,9 +76,14 @@ function parseSkillTags(raw: unknown): string[] | undefined {
 export const catalogSkillTagsResolver: NeedResolver = async (input, client) => {
   const catalog = input.catalog;
   if (!catalog) return undefined;
+  // 兼容三种 catalog 口径：目录 id（公开报修链路存 UUID）、code（PC 建单链路）、
+  // name（历史数据/导入）。此前只按 code 查，公开报修传 id 时技能标签恒空，
+  // 自动派单会退化成 least_load，服务-需求匹配率被静默拉低。
   const r = await client.query(
     `SELECT skill_tags FROM fault_category
-      WHERE tenant_id = $1 AND code = $2 AND enabled = true
+      WHERE tenant_id = $1 AND enabled = true
+        AND (id::text = $2 OR code = $2 OR name = $2)
+      ORDER BY CASE WHEN id::text = $2 THEN 0 WHEN code = $2 THEN 1 ELSE 2 END
       LIMIT 1`,
     [input.tenantId, catalog],
   );
