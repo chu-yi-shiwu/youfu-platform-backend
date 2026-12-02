@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseCsv, csvEscape } from '../services/csvUtil.js';
+import { parseCsv, csvEscape, csvHeaderMap, csvParseRow, type CsvField } from '../services/csvUtil.js';
 
 describe('csvUtil.parseCsv', () => {
   it('解析基础 CSV（含表头与多行）', () => {
@@ -59,5 +59,25 @@ describe('csvUtil.csvEscape', () => {
     expect(csvEscape({ a: 1 })).toBe('"{""a"":1}"');
     // [1,2] → JSON '[1,2]' 含逗号 → 外层加引号 → '"[1,2]"'
     expect(csvEscape([1, 2])).toBe('"[1,2]"');
+  });
+});
+
+describe('csvUtil.csvHeaderMap', () => {
+  const fields: CsvField[] = [
+    { key: 'name', label: '资产名称', aliases: ['名称', '资产名'], required: true },
+    { key: 'asset_no', label: '资产编号', aliases: ['编号'] },
+  ];
+
+  it('兼容中文 label、英文 key 与显式别名', () => {
+    const map = csvHeaderMap(['名称', 'asset_no'], fields);
+    expect(csvParseRow(['治疗车', 'A-01'], map)).toEqual({
+      name: '治疗车',
+      asset_no: 'A-01',
+    });
+  });
+
+  it('未识别列忽略，不误映射到相邻字段', () => {
+    const map = csvHeaderMap(['资产名称', '无关列'], fields);
+    expect(csvParseRow(['呼吸机', 'x'], map)).toEqual({ name: '呼吸机' });
   });
 });

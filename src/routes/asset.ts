@@ -750,11 +750,11 @@ const ASSET_STATUS_CN: Record<string, string> = { in_use: '在用', repairing: '
 const ASSET_STATUS_FROM_CN: Record<string, string> = Object.fromEntries(Object.entries(ASSET_STATUS_CN).map(([k, v]) => [v, k]));
 
 const ASSET_CSV_FIELDS: CsvField[] = [
-  { key: 'asset_no', label: '资产编号' },
-  { key: 'name', label: '资产名称', required: true },
-  { key: 'model', label: '型号' },
+  { key: 'asset_no', label: '资产编号', aliases: ['资产编码', '资产号', '编号'] },
+  { key: 'name', label: '资产名称', aliases: ['名称', '资产名'], required: true },
+  { key: 'model', label: '型号', aliases: ['规格型号', '规格'] },
   { key: 'pinyin', label: '拼音' },
-  { key: 'location', label: '位置' },
+  { key: 'location', label: '位置', aliases: ['地点', '位置名称'] },
   {
     key: 'status', label: '状态',
     export: (r) => ASSET_STATUS_CN[r.status] || r.status || '',

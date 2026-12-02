@@ -60,6 +60,8 @@ export function csvEscape(v: unknown): string {
 export interface CsvField {
   key: string;
   label: string;
+  /** 兼容旧模板/人工表头：命中任一别名等价于 label/key。 */
+  aliases?: readonly string[];
   required?: boolean;
   export?: (row: any) => unknown;
   parse?: (v: string) => unknown;
@@ -83,7 +85,9 @@ export function csvHeaderMap(headers: string[], fields: readonly CsvField[]): Ma
   const map = new Map<number, CsvField>();
   headers.forEach((h, i) => {
     const head = String(h || '').trim();
-    const f = fields.find((x) => x.label === head || x.key === head);
+    const f = fields.find(
+      (x) => x.label === head || x.key === head || (x.aliases || []).includes(head),
+    );
     if (f) map.set(i, f);
   });
   return map;
