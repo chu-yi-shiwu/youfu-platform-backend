@@ -63,6 +63,8 @@ export interface SettlementRow {
   status: 'draft' | 'confirmed' | 'voided';
   total: string | number;
   item_count: number;
+  /** 列表附带：明细中 price 为空/0 的条数；用于草稿“待补价”展示。 */
+  unpriced_count?: number;
   note: string | null;
   confirmed_by: string | null;
   confirmed_at: string | null;
@@ -634,7 +636,23 @@ export async function listSettlements(
     `SELECT * FROM settlement WHERE ${where} ORDER BY created_at DESC LIMIT ${limit} OFFSET ${offset}`,
     params,
   );
-  return { items: rows.rows as SettlementRow[], total: totalR.rows[0].c };
+  const items = rows.rows as SettlementRow[];
+  if (items.length > 0) {
+    const counts = await client.query(
+      `SELECT settlement_id, COUNT(*)::int AS c
+         FROM settlement_item
+        WHERE tenant_id = $1
+          AND settlement_id = ANY($2::uuid[])
+          AND (price IS NULL OR price = 0)
+        GROUP BY settlement_id`,
+      [tenantId, items.map((x) => x.id)],
+    );
+    const byId = new Map<string, number>(
+      counts.rows.map((x: { settlement_id: string; c: number }) => [x.settlement_id, Number(x.c)]),
+    );
+    for (const item of items) item.unpriced_count = byId.get(item.id) ?? 0;
+  }
+  return { items, total: totalR.rows[0].c };
 }
 
 /** 结算单详情（含 items，items 关联 work_orders 带出 order_no/category）。 */
