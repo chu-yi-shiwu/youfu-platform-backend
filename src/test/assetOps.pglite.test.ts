@@ -157,6 +157,17 @@ afterAll(async () => {
   await db.close();
 });
 
+describe('asset loan/transfer read permission', () => {
+  it('负控制：prod 模式下 worker 读借出列表 403，不能看全员借还记录', async () => {
+    const r = await fetch(base + '/assets/loans', {
+      headers: { 'x-auth-mode': 'prod', 'x-user-role': 'worker', 'x-user-name': 'worker' },
+    });
+    expect(r.status).toBe(403);
+    const body = await r.json() as { message?: string };
+    expect(String(body.message || '')).toContain('asset.manage');
+  });
+});
+
 describe('asset loan and transfer approval', () => {
   it('借出→重复借出 409→归还→可再次借出', async () => {
     const loan = await req('POST', `/assets/${A1}/loan`, {
