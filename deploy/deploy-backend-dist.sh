@@ -13,7 +13,7 @@ if [ ! -f "$TARBALL" ]; then
   echo "missing tarball: $TARBALL" >&2
   exit 1
 fi
-if ! tar -tzf "$TARBALL" | grep -qx 'dist/server.js'; then
+if ! tar -tzf "$TARBALL" | grep -x 'dist/server.js' >/dev/null; then
   echo "refuse: tarball must contain dist/server.js" >&2
   exit 1
 fi
