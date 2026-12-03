@@ -357,6 +357,11 @@ describe('asset loan and transfer approval', () => {
     expect(denied.status).toBe(403);
 
     const operator = { id: 'u-operator', name: 'operator', role: 'operator', mode: 'prod' };
+    const loanList = await req('GET', '/assets/loans', undefined, operator);
+    expect(loanList.status).toBe(200);
+    const transferList = await req('GET', '/assets/transfer-requests', undefined, operator);
+    expect(transferList.status).toBe(200);
+
     const loan = await req('POST', `/assets/${A2}/loan`, { borrower_name: 'operator 借出' }, operator);
     expect(loan.status).toBe(201);
 

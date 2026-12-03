@@ -53,7 +53,7 @@ router.get('/assets/loans', async (req, res, next) => {
     const status = typeof req.query.status === 'string' ? req.query.status : '';
     const assetId = typeof req.query.asset_id === 'string' ? req.query.asset_id : '';
     const items = await withTenantClient(tenantId, async (client) => {
-      await requirePermission(res.locals.auth, client, 'asset.manage');
+      await requireAnyPermission(res.locals.auth, client, ['asset.manage', 'asset.loan.execute']);
       const params: unknown[] = [tenantId];
       const conds: string[] = ['l.tenant_id=$1'];
       if (status) { params.push(status); conds.push(`l.status=$${params.length}`); }
@@ -180,7 +180,7 @@ router.get('/assets/transfer-requests', async (req, res, next) => {
     const tenantId = res.locals.auth.tenantId;
     const status = typeof req.query.status === 'string' ? req.query.status : '';
     const items = await withTenantClient(tenantId, async (client) => {
-      await requirePermission(res.locals.auth, client, 'asset.manage');
+      await requireAnyPermission(res.locals.auth, client, ['asset.manage', 'asset.loan.execute']);
       const params: unknown[] = [tenantId];
       const conds: string[] = ['t.tenant_id=$1'];
       if (status) { params.push(status); conds.push(`t.status=$${params.length}`); }
