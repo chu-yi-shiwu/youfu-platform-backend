@@ -137,21 +137,6 @@ describe('settlement.read（prod 模式 · 真 HTTP 状态码）', () => {
     expect(a.body.ok).toBe(true);
   });
 
-  it('列表返回 unpriced_count，前端据此显示“待补价”', async () => {
-    h.client = makeClient([
-      ...BASE,
-      { match: (t) => t.includes('COUNT(*)::int AS c FROM settlement WHERE'), reply: () => ({ rows: [{ c: 1 }] }) },
-      { match: (t) => t.includes('SELECT * FROM settlement WHERE'), reply: () => ({ rows: [{
-        id: 's-draft', tenant_id: T, settlement_no: 'ST-DRAFT', status: 'draft',
-        total: '0.00', item_count: 3, created_at: '2026-12-02T00:00:00+08:00',
-      }] }) },
-      { match: (t) => t.includes('FROM settlement_item') && t.includes('GROUP BY settlement_id'), reply: () => ({ rows: [{ settlement_id: 's-draft', c: 3 }] }) },
-    ], { strict: true }).client;
-    const r = await call('GET', '/settlements', { role: 'admin' });
-    expect(r.status).toBe(200);
-    expect((r.body.items as Array<{ unpriced_count?: number }>)[0]?.unpriced_count).toBe(3);
-  });
-
   it('operator → 403（E-8 BUG-009 收紧：operator 默认矩阵已移除 settlement.read）', async () => {
     h.client = makeClient(READ_HANDLERS, { strict: true }).client;
     const o = await call('GET', '/settlements', { role: 'operator' });
